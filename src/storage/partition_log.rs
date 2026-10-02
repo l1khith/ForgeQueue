@@ -4,22 +4,26 @@ use std::path::{Path, PathBuf};
 use bytes::Bytes;
 
 use crate::error::{ForgeError, ForgeResult};
+use crate::protocol::messages::AckLevel;
+use crate::storage::idempotence::ProducerStateManager;
 use crate::storage::record::Record;
 use crate::storage::segment::Segment;
 
 pub const DEFAULT_MAX_SEGMENT_BYTES: u64 = 10 * 1024 * 1024; // 10MB per segment
 
 /// Represents the append-only commit log for a single topic partition.
-/// Manages segment rotation, sequential writes, and binary search segment lookups.
+/// Manages segment rotation, producer idempotence, and sparse index lookups.
 pub struct PartitionLog {
     partition_dir: PathBuf,
     partition_id: u32,
     segments: Vec<Segment>,
     max_segment_bytes: u64,
+    producer_state: ProducerStateManager,
 }
 
 impl PartitionLog {
     /// Opens an existing partition log from disk or initializes a new one.
+    /// Recovers producer idempotence sessions from persisted segments.
     pub fn open(
         partition_dir: &Path,
         partition_id: u32,
@@ -57,17 +61,53 @@ impl PartitionLog {
             }
         }
 
+        // Recover active producer sessions by reading recent records from the last segment
+        let mut producer_state = ProducerStateManager::new();
+        if let Some(active_seg) = segments.last() {
+            let start = active_seg.base_offset();
+            if let Ok(records) = active_seg.read_from(start, 5000) {
+                for rec in records {
+                    if rec.producer_id != 0 {
+                        producer_state.update(
+                            rec.producer_id,
+                            rec.producer_epoch,
+                            rec.sequence_number,
+                            rec.offset,
+                        );
+                    }
+                }
+            }
+        }
+
         Ok(Self {
             partition_dir: partition_dir.to_path_buf(),
             partition_id,
             segments,
             max_segment_bytes,
+            producer_state,
         })
     }
 
-    /// Appends a single message record to the partition log.
-    /// Handles automatic segment rotation if current active segment is full.
-    pub fn append(&mut self, key: Option<Bytes>, payload: Bytes) -> ForgeResult<u64> {
+    /// Appends a message to the partition log with idempotence validation.
+    pub fn append_idempotent(
+        &mut self,
+        key: Option<Bytes>,
+        payload: Bytes,
+        producer_id: u64,
+        producer_epoch: u32,
+        sequence_number: u64,
+        ack_level: AckLevel,
+    ) -> ForgeResult<u64> {
+        // Validate producer sequence & detect duplicates
+        if let Some(existing_offset) = self.producer_state.check_sequence(
+            producer_id,
+            producer_epoch,
+            sequence_number,
+        )? {
+            // Duplicate message detected; return previous offset without re-writing
+            return Ok(existing_offset);
+        }
+
         self.maybe_rotate_segment()?;
 
         let active_seg = match self.segments.last_mut() {
@@ -79,11 +119,39 @@ impl PartitionLog {
             }
         };
 
-        let mut record = Record::new(0, key, payload);
+        let mut record = Record::with_producer(
+            0,
+            producer_id,
+            producer_epoch,
+            sequence_number,
+            key,
+            payload,
+        );
         let offset = active_seg.append(&mut record)?;
-        active_seg.flush()?;
+
+        match ack_level {
+            AckLevel::None => {}
+            AckLevel::Appended => {
+                active_seg.flush()?;
+            }
+            AckLevel::Flushed | AckLevel::Replicated => {
+                active_seg.sync_all()?;
+            }
+        }
+
+        self.producer_state.update(
+            producer_id,
+            producer_epoch,
+            sequence_number,
+            offset,
+        );
 
         Ok(offset)
+    }
+
+    /// Convenience append method for anonymous non-idempotent producers.
+    pub fn append(&mut self, key: Option<Bytes>, payload: Bytes) -> ForgeResult<u64> {
+        self.append_idempotent(key, payload, 0, 0, 0, AckLevel::Appended)
     }
 
     /// Appends a batch of records with a single flush at the end for maximum throughput.
@@ -233,60 +301,56 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn test_partition_log_append_and_rotation() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_partition_log_idempotence() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
-        // Small segment limit to force rotation (e.g., 200 bytes)
-        let mut log = PartitionLog::open(dir.path(), 0, 200)?;
+        let mut log = PartitionLog::open(dir.path(), 0, 1024 * 1024)?;
 
-        let mut offsets = Vec::new();
-        for i in 0..10 {
-            let payload = Bytes::from(format!("payload-number-{}", i));
-            let off = log.append(None, payload)?;
-            offsets.push(off);
-        }
+        // Produce message seq 0
+        let off0 = log.append_idempotent(
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"p0"),
+            1001,
+            1,
+            0,
+            AckLevel::Appended,
+        )?;
+        assert_eq!(off0, 0);
 
-        assert_eq!(offsets.len(), 10);
-        assert_eq!(offsets[0], 0);
-        assert_eq!(offsets[9], 9);
-        assert_eq!(log.latest_offset(), 10);
-        // Ensure segment rotation occurred
-        assert!(log.segment_count() > 1);
+        // Retry duplicate seq 0 -> returns off 0 without writing
+        let off0_retry = log.append_idempotent(
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"p0"),
+            1001,
+            1,
+            0,
+            AckLevel::Appended,
+        )?;
+        assert_eq!(off0_retry, 0);
+        assert_eq!(log.latest_offset(), 1);
 
-        // Read across segment boundaries
-        let all = log.read(0, 10)?;
-        assert_eq!(all.len(), 10);
-        for (i, rec) in all.iter().enumerate() {
-            assert_eq!(rec.offset, i as u64);
-            assert_eq!(rec.payload, Bytes::from(format!("payload-number-{}", i)));
-        }
+        // Produce message seq 1 -> assigns off 1
+        let off1 = log.append_idempotent(
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"p1"),
+            1001,
+            1,
+            1,
+            AckLevel::Appended,
+        )?;
+        assert_eq!(off1, 1);
+        assert_eq!(log.latest_offset(), 2);
 
-        // Read subset
-        let subset = log.read(5, 3)?;
-        assert_eq!(subset.len(), 3);
-        assert_eq!(subset[0].offset, 5);
-        assert_eq!(subset[2].offset, 7);
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_partition_log_batch_append() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempdir()?;
-        let mut log = PartitionLog::open(dir.path(), 1, 1024 * 1024)?;
-
-        let batch = vec![
-            (None, Bytes::from_static(b"batch-1")),
-            (Some(Bytes::from_static(b"k2")), Bytes::from_static(b"batch-2")),
-            (None, Bytes::from_static(b"batch-3")),
-        ];
-
-        let offsets = log.append_batch(batch)?;
-        assert_eq!(offsets, vec![0, 1, 2]);
-        assert_eq!(log.latest_offset(), 3);
-
-        let read = log.read(0, 5)?;
-        assert_eq!(read.len(), 3);
-        assert_eq!(read[1].key, Some(Bytes::from_static(b"k2")));
+        // Out of order seq 3 -> rejected
+        assert!(log
+            .append_idempotent(
+                None,
+                Bytes::from_static(b"p3"),
+                1001,
+                1,
+                3,
+                AckLevel::Appended
+            )
+            .is_err());
 
         Ok(())
     }

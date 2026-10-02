@@ -1,10 +1,11 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::error::{ForgeError, ForgeResult};
 
 pub const INDEX_ENTRY_SIZE: usize = 16; // 8 bytes offset + 8 bytes file position
+pub const DEFAULT_INDEX_STRIDE_BYTES: u64 = 4096; // Sparse stride (4 KB)
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,18 +14,25 @@ pub struct IndexEntry {
     pub position: u64,
 }
 
-/// Contiguous, binary-searchable index for a segment file.
+/// Contiguous, binary-searchable sparse index for a segment file.
 /// Maps logical message offset to physical byte position in the log file.
 pub struct SegmentIndex {
     path: PathBuf,
     writer: BufWriter<File>,
     entries: Vec<IndexEntry>,
+    stride_bytes: u64,
+    last_indexed_position: u64,
 }
 
 impl SegmentIndex {
     /// Opens or creates an index file at the given path.
     /// Recovers all existing entries from disk into a contiguous memory buffer.
     pub fn open(path: &Path) -> ForgeResult<Self> {
+        Self::open_with_stride(path, DEFAULT_INDEX_STRIDE_BYTES)
+    }
+
+    /// Opens an index with a configurable sparse indexing stride in bytes.
+    pub fn open_with_stride(path: &Path, stride_bytes: u64) -> ForgeResult<Self> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -65,16 +73,20 @@ impl SegmentIndex {
             }
         }
 
-        let writer = BufWriter::new(file);
+        let last_indexed_position = entries.last().map_or(0, |e| e.position);
+        let mut writer = BufWriter::new(file);
+        writer.seek(SeekFrom::End(0))?;
 
         Ok(Self {
             path: path.to_path_buf(),
             writer,
             entries,
+            stride_bytes,
+            last_indexed_position,
         })
     }
 
-    /// Appends a new (offset, position) entry to the index file and in-memory cache.
+    /// Appends a new (offset, position) entry to the index file unconditionally.
     pub fn append(&mut self, offset: u64, position: u64) -> ForgeResult<()> {
         let entry = IndexEntry { offset, position };
 
@@ -84,6 +96,32 @@ impl SegmentIndex {
 
         self.writer.write_all(&buf)?;
         self.entries.push(entry);
+        self.last_indexed_position = position;
+        Ok(())
+    }
+
+    /// Appends an index entry only if the written log bytes since last index exceed stride.
+    pub fn append_sparse(&mut self, offset: u64, position: u64) -> ForgeResult<bool> {
+        if self.entries.is_empty() || (position >= self.last_indexed_position + self.stride_bytes) {
+            self.append(offset, position)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Truncates the index to remove any entries pointing beyond `max_position` (crash recovery).
+    pub fn truncate_to_position(&mut self, max_position: u64) -> ForgeResult<()> {
+        let original_len = self.entries.len();
+        self.entries.retain(|e| e.position <= max_position);
+
+        if self.entries.len() != original_len {
+            self.flush()?;
+            let new_file_len = (self.entries.len() * INDEX_ENTRY_SIZE) as u64;
+            self.writer.get_ref().set_len(new_file_len)?;
+            self.writer.seek(SeekFrom::Start(new_file_len))?;
+            self.last_indexed_position = self.entries.last().map_or(0, |e| e.position);
+        }
         Ok(())
     }
 
@@ -104,10 +142,8 @@ impl SegmentIndex {
             Ok(idx) => Some(self.entries[idx]),
             Err(idx) => {
                 if idx == 0 {
-                    // Target is before first recorded index entry
                     Some(self.entries[0])
                 } else {
-                    // Preceding entry closest to target
                     Some(self.entries[idx - 1])
                 }
             }
@@ -170,6 +206,28 @@ mod tests {
         // Beyond last
         let after = index.lookup(50);
         assert_eq!(after, Some(IndexEntry { offset: 30, position: 1400 }));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_index_truncation() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let index_path = dir.path().join("trunc.index");
+
+        let mut index = SegmentIndex::open(&index_path)?;
+        index.append(0, 0)?;
+        index.append(1, 100)?;
+        index.append(2, 200)?;
+        index.append(3, 300)?;
+        index.flush()?;
+
+        assert_eq!(index.len(), 4);
+
+        // Truncate back to position 150
+        index.truncate_to_position(150)?;
+        assert_eq!(index.len(), 2);
+        assert_eq!(index.lookup(2), Some(IndexEntry { offset: 1, position: 100 }));
 
         Ok(())
     }

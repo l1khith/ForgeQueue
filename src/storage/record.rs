@@ -9,18 +9,21 @@ pub const RECORD_MAGIC_BYTE: u8 = 0x46; // 'F' for Forge
 pub const NO_KEY_MARKER: u32 = 0xFFFF_FFFF;
 
 /// In-memory representation of an individual commit log record.
-/// Uses `Bytes` for zero-copy payload handling.
+/// Preserves producer idempotence metadata and uses `Bytes` for zero-copy payload handling.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Record {
     pub offset: u64,
     pub timestamp_ms: u64,
+    pub producer_id: u64,
+    pub producer_epoch: u32,
+    pub sequence_number: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<Bytes>,
     pub payload: Bytes,
 }
 
 impl Record {
-    /// Creates a new record with the current system timestamp.
+    /// Creates a new record with default non-idempotent producer identity (id=0, epoch=0, seq=0).
     pub fn new(offset: u64, key: Option<Bytes>, payload: Bytes) -> Self {
         let timestamp_ms = match SystemTime::now().duration_since(UNIX_EPOCH) {
             Ok(d) => d.as_millis() as u64,
@@ -30,6 +33,34 @@ impl Record {
         Self {
             offset,
             timestamp_ms,
+            producer_id: 0,
+            producer_epoch: 0,
+            sequence_number: 0,
+            key,
+            payload,
+        }
+    }
+
+    /// Creates an idempotent record with explicit producer tracking parameters.
+    pub fn with_producer(
+        offset: u64,
+        producer_id: u64,
+        producer_epoch: u32,
+        sequence_number: u64,
+        key: Option<Bytes>,
+        payload: Bytes,
+    ) -> Self {
+        let timestamp_ms = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_millis() as u64,
+            Err(_) => 0,
+        };
+
+        Self {
+            offset,
+            timestamp_ms,
+            producer_id,
+            producer_epoch,
+            sequence_number,
             key,
             payload,
         }
@@ -38,9 +69,9 @@ impl Record {
     /// Calculate the serialized binary size of this record in bytes.
     #[inline]
     pub fn wire_size(&self) -> usize {
-        // magic (1) + crc (4) + offset (8) + timestamp (8) + key_len (4) + key + payload_len (4) + payload
+        // magic (1) + crc (4) + offset (8) + timestamp (8) + prod_id (8) + epoch (4) + seq (8) + key_len (4) + key + payload_len (4) + payload
         let key_bytes = self.key.as_ref().map_or(0, |k| k.len());
-        1 + 4 + 8 + 8 + 4 + key_bytes + 4 + self.payload.len()
+        1 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + key_bytes + 4 + self.payload.len()
     }
 
     /// Serializes this record into a binary buffer with CRC32 integrity check.
@@ -56,10 +87,13 @@ impl Record {
         let crc_placeholder_pos = buf.len();
         buf.put_u32(0);
 
-        // 3. Body: offset, timestamp, key, payload
+        // 3. Body: offset, timestamp, producer identity, key, payload
         let body_start_pos = buf.len();
         buf.put_u64(self.offset);
         buf.put_u64(self.timestamp_ms);
+        buf.put_u64(self.producer_id);
+        buf.put_u32(self.producer_epoch);
+        buf.put_u64(self.sequence_number);
 
         match &self.key {
             Some(k) => {
@@ -90,9 +124,9 @@ impl Record {
     /// without reallocating underlying byte arrays.
     pub fn decode(mut src: Bytes) -> ForgeResult<(Self, usize)> {
         let total_len = src.len();
-        if total_len < 29 {
+        if total_len < 49 {
             return Err(ForgeError::Storage(
-                "Buffer too short for record header (minimum 29 bytes)".to_string(),
+                "Buffer too short for record header (minimum 49 bytes)".to_string(),
             ));
         }
 
@@ -106,13 +140,16 @@ impl Record {
 
         let stored_crc = src.get_u32();
 
-        // Offset (8) + Timestamp (8) + Key Len (4)
-        if src.remaining() < 20 {
+        // Offset (8) + Timestamp (8) + ProducerId (8) + Epoch (4) + Seq (8) + Key Len (4) = 40 bytes
+        if src.remaining() < 40 {
             return Err(ForgeError::Storage("Truncated record header".to_string()));
         }
 
         let offset = src.get_u64();
         let timestamp_ms = src.get_u64();
+        let producer_id = src.get_u64();
+        let producer_epoch = src.get_u32();
+        let sequence_number = src.get_u64();
         let key_len_raw = src.get_u32();
 
         let key = if key_len_raw == NO_KEY_MARKER {
@@ -140,6 +177,9 @@ impl Record {
         let mut hasher = Hasher::new();
         hasher.update(&offset.to_be_bytes());
         hasher.update(&timestamp_ms.to_be_bytes());
+        hasher.update(&producer_id.to_be_bytes());
+        hasher.update(&producer_epoch.to_be_bytes());
+        hasher.update(&sequence_number.to_be_bytes());
         hasher.update(&key_len_raw.to_be_bytes());
         if let Some(ref k) = key {
             hasher.update(k);
@@ -160,6 +200,9 @@ impl Record {
             Self {
                 offset,
                 timestamp_ms,
+                producer_id,
+                producer_epoch,
+                sequence_number,
                 key,
                 payload,
             },
@@ -176,12 +219,15 @@ mod tests {
     fn test_record_encode_decode_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let payload = Bytes::from_static(b"hello world payload");
         let key = Some(Bytes::from_static(b"order-key-123"));
-        let record = Record::new(42, key.clone(), payload.clone());
+        let record = Record::with_producer(42, 999, 2, 10, key.clone(), payload.clone());
 
         let encoded = record.encode();
         let (decoded, consumed) = Record::decode(encoded.clone())?;
 
         assert_eq!(decoded.offset, 42);
+        assert_eq!(decoded.producer_id, 999);
+        assert_eq!(decoded.producer_epoch, 2);
+        assert_eq!(decoded.sequence_number, 10);
         assert_eq!(decoded.key, key);
         assert_eq!(decoded.payload, payload);
         assert_eq!(consumed, encoded.len());

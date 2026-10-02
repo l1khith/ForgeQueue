@@ -188,13 +188,17 @@ impl BrokerEngine {
         list
     }
 
-    /// Publishes a message to a topic. Enforces backpressure using the semaphore.
-    pub async fn publish(
+    /// Publishes an idempotent message with explicit producer sequence validation.
+    pub async fn publish_idempotent(
         &self,
         topic_name: &str,
         key: Option<Bytes>,
         payload: Bytes,
         partition: Option<u32>,
+        producer_id: u64,
+        producer_epoch: u32,
+        sequence_number: u64,
+        ack_level: crate::protocol::messages::AckLevel,
     ) -> ForgeResult<PublishResult> {
         // Enforce backpressure limit
         let _permit = match self.backpressure_semaphore.acquire().await {
@@ -210,7 +214,15 @@ impl BrokerEngine {
 
         // Run the disk append in a blocking worker pool so Tokio async workers are never stalled
         let res = tokio::task::spawn_blocking(move || {
-            topic.append(key, payload, partition)
+            topic.append_idempotent(
+                key,
+                payload,
+                partition,
+                producer_id,
+                producer_epoch,
+                sequence_number,
+                ack_level,
+            )
         })
         .await??;
 
@@ -219,6 +231,27 @@ impl BrokerEngine {
             partition: res.0,
             offset: res.1,
         })
+    }
+
+    /// Publishes a message to a topic (anonymous non-idempotent producer).
+    pub async fn publish(
+        &self,
+        topic_name: &str,
+        key: Option<Bytes>,
+        payload: Bytes,
+        partition: Option<u32>,
+    ) -> ForgeResult<PublishResult> {
+        self.publish_idempotent(
+            topic_name,
+            key,
+            payload,
+            partition,
+            0,
+            0,
+            0,
+            crate::protocol::messages::AckLevel::Appended,
+        )
+        .await
     }
 
     /// Publishes a batch of messages to a specific partition.

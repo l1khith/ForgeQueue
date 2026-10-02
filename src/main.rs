@@ -55,19 +55,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 3. Start Broker Engine
     let broker = BrokerEngine::start(&data_dir, default_partitions, None, None)?;
 
-    // 4. Assemble Router
+    // 4. Launch TCP Data Plane Server (Port 9092)
+    let tcp_port: u16 = match std::env::var("FORGEQUEUE_TCP_PORT") {
+        Ok(p) => match p.parse() {
+            Ok(val) => val,
+            Err(_) => 9092,
+        },
+        Err(_) => 9092,
+    };
+    let tcp_addr: SocketAddr = format!("{}:{}", host, tcp_port).parse()?;
+    let tcp_server = forgequeue::server::TcpDataServer::new(std::sync::Arc::clone(&broker), tcp_addr);
+    tokio::spawn(async move {
+        if let Err(e) = tcp_server.run().await {
+            tracing::error!("TCP Data Plane error: {:?}", e);
+        }
+    });
+
+    // 5. Assemble HTTP Control Plane Router
     let app = create_router(broker);
 
-    // 5. Bind TCP listener
+    // 6. Bind HTTP TCP listener (Port 3000)
     let addr: SocketAddr = format!("{}:{}", host, port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    tracing::info!("ForgeQueue listening on http://{}", addr);
+    tracing::info!("ForgeQueue HTTP Console: http://{}", addr);
+    tracing::info!("ForgeQueue TCP Data Plane: tcp://{}", tcp_addr);
     tracing::info!("Health check: http://{}/health", addr);
     tracing::info!("Metrics: http://{}/metrics", addr);
     tracing::info!("Topics API: http://{}/api/v1/topics", addr);
 
-    // 6. Serve with graceful shutdown
+    // 7. Serve HTTP with graceful shutdown
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

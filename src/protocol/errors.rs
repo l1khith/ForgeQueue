@@ -1,0 +1,39 @@
+#[repr(u16)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ProtocolErrorCode {
+    Ok = 0,
+    InvalidMagic = 1,
+    UnsupportedVersion = 2,
+    InvalidFrame = 3,
+    FrameTooLarge = 4,
+    CorruptRecord = 5,
+    UnknownTopic = 6,
+    UnknownPartition = 7,
+    InvalidProducerEpoch = 8,
+    DuplicateSequence = 9,
+    OutOfOrderSequence = 10,
+    OffsetOutOfRange = 11,
+    DiskFull = 12,
+    InternalError = 13,
+}
+
+impl ProtocolErrorCode {
+    pub fn from_u16(val: u16) -> Self {
+        match val {
+            0 => Self::Ok,
+            1 => Self::InvalidMagic,
+            2 => Self::UnsupportedVersion,
+            3 => Self::InvalidFrame,
+            4 => Self::FrameTooLarge,
+            5 => Self::CorruptRecord,
+            6 => Self::UnknownTopic,
+            7 => Self::UnknownPartition,
+            8 => Self::InvalidProducerEpoch,
+            9 => Self::DuplicateSequence,
+            10 => Self::OutOfOrderSequence,
+            11 => Self::OffsetOutOfRange,
+            12 => Self::DiskFull,
+            _ => Self::InternalError,
+        }
+    }
+}

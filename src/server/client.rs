@@ -1,0 +1,71 @@
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU32, Ordering};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::error::{ForgeError, ForgeResult};
+use crate::protocol::codec::FrameDecoder;
+use crate::protocol::frame::ApiKey;
+use crate::protocol::messages::{
+    FetchRequest, FetchResponse, ProduceRequest, ProduceResponse,
+};
+
+/// High-performance asynchronous binary client for ForgeQueue TCP data plane.
+pub struct ForgeClient {
+    stream: TcpStream,
+    decoder: FrameDecoder,
+    correlation_seq: AtomicU32,
+}
+
+impl ForgeClient {
+    /// Connects to a ForgeQueue broker over TCP.
+    pub async fn connect(addr: SocketAddr) -> ForgeResult<Self> {
+        let stream = TcpStream::connect(addr).await?;
+        Ok(Self {
+            stream,
+            decoder: FrameDecoder::new(),
+            correlation_seq: AtomicU32::new(1),
+        })
+    }
+
+    /// Sends a ProduceRequest and awaits the parsed ProduceResponse.
+    pub async fn produce(&mut self, req: ProduceRequest) -> ForgeResult<ProduceResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::Produce, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        ProduceResponse::decode(resp_frame.body)
+    }
+
+    /// Sends a FetchRequest and awaits the parsed FetchResponse.
+    pub async fn fetch(&mut self, req: FetchRequest) -> ForgeResult<FetchResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::Fetch, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        FetchResponse::decode(resp_frame.body)
+    }
+
+    async fn read_frame(&mut self) -> ForgeResult<crate::protocol::frame::Frame> {
+        let mut buf = [0u8; 8192];
+        loop {
+            if let Some(frame) = self.decoder.decode_next()? {
+                return Ok(frame);
+            }
+
+            let n = self.stream.read(&mut buf).await?;
+            if n == 0 {
+                return Err(ForgeError::Storage(
+                    "Connection closed unexpectedly by broker".to_string(),
+                ));
+            }
+            self.decoder.push_bytes(&buf[..n]);
+        }
+    }
+}

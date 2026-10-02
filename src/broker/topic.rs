@@ -108,12 +108,16 @@ impl Topic {
         hash
     }
 
-    /// Appends a message to a specific partition or auto-routed partition.
-    pub fn append(
+    /// Appends an idempotent message to a specific partition or auto-routed partition.
+    pub fn append_idempotent(
         &self,
         key: Option<Bytes>,
         payload: Bytes,
         explicit_partition: Option<u32>,
+        producer_id: u64,
+        producer_epoch: u32,
+        sequence_number: u64,
+        ack_level: crate::protocol::messages::AckLevel,
     ) -> ForgeResult<(u32, u64)> {
         let partition_id = match explicit_partition {
             Some(p) => {
@@ -131,10 +135,35 @@ impl Topic {
         let part_lock = &self.partitions[partition_id as usize];
         let offset = {
             let mut log = part_lock.write();
-            log.append(key, payload)?
+            log.append_idempotent(
+                key,
+                payload,
+                producer_id,
+                producer_epoch,
+                sequence_number,
+                ack_level,
+            )?
         };
 
         Ok((partition_id, offset))
+    }
+
+    /// Appends a message to a specific partition or auto-routed partition (anonymous producer).
+    pub fn append(
+        &self,
+        key: Option<Bytes>,
+        payload: Bytes,
+        explicit_partition: Option<u32>,
+    ) -> ForgeResult<(u32, u64)> {
+        self.append_idempotent(
+            key,
+            payload,
+            explicit_partition,
+            0,
+            0,
+            0,
+            crate::protocol::messages::AckLevel::Appended,
+        )
     }
 
     /// Appends a batch of messages to a specific partition.

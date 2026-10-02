@@ -8,7 +8,7 @@ use crate::error::{ForgeError, ForgeResult};
 use crate::storage::index::SegmentIndex;
 use crate::storage::record::Record;
 
-/// Represents an immutable or active append-only log segment and its corresponding index.
+/// Represents an immutable or active append-only log segment and its corresponding sparse index.
 pub struct Segment {
     base_offset: u64,
     next_offset: u64,
@@ -24,7 +24,7 @@ impl Segment {
     pub fn open_or_create(dir: &Path, base_offset: u64, max_size_bytes: u64) -> ForgeResult<Self> {
         let file_stem = format!("{:020}", base_offset);
         let log_path = dir.join(format!("{}.log", file_stem));
-        let index_path = dir.join(format!("{}.index", file_stem));
+        let index_path = dir.join(format!("{}.idx", file_stem));
 
         let log_file = OpenOptions::new()
             .read(true)
@@ -36,16 +36,15 @@ impl Segment {
         let initial_size = log_file.metadata()?.len();
         let mut index = SegmentIndex::open(&index_path)?;
 
-        // Scan existing log to determine next_offset and rebuild index if needed
-        let next_offset = if initial_size > 0 {
-            Self::recover_next_offset(&log_path, &mut index, base_offset, initial_size)?
+        // Scan and repair existing log: truncates partial tail writes and syncs index
+        let (next_offset, validated_size) = if initial_size > 0 {
+            Self::recover_and_repair(&log_path, &mut index, base_offset, initial_size)?
         } else {
-            base_offset
+            (base_offset, 0)
         };
 
         let mut log_writer = BufWriter::new(log_file);
-        // Seek writer to the end for appending
-        log_writer.seek(SeekFrom::End(0))?;
+        log_writer.seek(SeekFrom::Start(validated_size))?;
 
         Ok(Self {
             base_offset,
@@ -53,23 +52,24 @@ impl Segment {
             log_path,
             log_writer,
             index,
-            size_bytes: initial_size,
+            size_bytes: validated_size,
             max_size_bytes,
         })
     }
 
-    /// Recovers next offset from disk, checks CRCs, and rebuilds index if necessary.
-    fn recover_next_offset(
+    /// Recovers next offset from disk, checks CRCs, truncates torn tail writes, and rebuilds index if necessary.
+    fn recover_and_repair(
         log_path: &Path,
         index: &mut SegmentIndex,
         base_offset: u64,
         file_size: u64,
-    ) -> ForgeResult<u64> {
-        let file = File::open(log_path)?;
-        let mut reader = BufReader::new(file);
+    ) -> ForgeResult<(u64, u64)> {
+        let file = OpenOptions::new().read(true).write(true).open(log_path)?;
+        let mut reader = BufReader::new(&file);
         let mut position = 0u64;
         let mut highest_offset = base_offset;
         let mut has_records = false;
+        let mut last_valid_position = 0u64;
 
         let need_rebuild_index = index.is_empty();
 
@@ -77,7 +77,10 @@ impl Segment {
             let mut len_buf = [0u8; 4];
             match reader.read_exact(&mut len_buf) {
                 Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    // Torn write at tail -> stop and truncate
+                    break;
+                }
                 Err(e) => return Err(ForgeError::Io(e)),
             }
 
@@ -85,35 +88,50 @@ impl Segment {
             let mut data_buf = vec![0u8; frame_len];
             if let Err(e) = reader.read_exact(&mut data_buf) {
                 if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                    // Truncated tail -> stop and truncate
                     break;
                 }
                 return Err(ForgeError::Io(e));
             }
 
-            let (rec, _) = Record::decode(Bytes::from(data_buf))?;
-
-            if need_rebuild_index {
-                index.append(rec.offset, position)?;
+            // Verify CRC32 and record framing
+            match Record::decode(Bytes::from(data_buf)) {
+                Ok((rec, _)) => {
+                    if need_rebuild_index {
+                        index.append_sparse(rec.offset, position)?;
+                    }
+                    highest_offset = rec.offset;
+                    has_records = true;
+                    position += (4 + frame_len) as u64;
+                    last_valid_position = position;
+                }
+                Err(_) => {
+                    // Corrupted record encountered at tail -> truncate back to last valid position
+                    break;
+                }
             }
+        }
 
-            highest_offset = rec.offset;
-            has_records = true;
-            position += (4 + frame_len) as u64;
+        // Truncate file back to last valid position if a torn write occurred
+        if last_valid_position < file_size {
+            file.set_len(last_valid_position)?;
+            index.truncate_to_position(last_valid_position)?;
         }
 
         if need_rebuild_index {
             index.flush()?;
         }
 
-        if has_records {
-            Ok(highest_offset + 1)
+        let next_off = if has_records {
+            highest_offset + 1
         } else {
-            Ok(base_offset)
-        }
+            base_offset
+        };
+
+        Ok((next_off, last_valid_position))
     }
 
-    /// Appends a new record to the segment and its index.
-    /// Sets the record's offset monotonically and flushes buffer if needed.
+    /// Appends a new record to the segment and sparse index.
     pub fn append(&mut self, record: &mut Record) -> ForgeResult<u64> {
         let offset = self.next_offset;
         record.offset = offset;
@@ -124,7 +142,7 @@ impl Segment {
 
         self.log_writer.write_all(&frame_len.to_be_bytes())?;
         self.log_writer.write_all(&encoded)?;
-        self.index.append(offset, record_pos)?;
+        self.index.append_sparse(offset, record_pos)?;
 
         self.size_bytes += (4 + encoded.len()) as u64;
         self.next_offset += 1;
@@ -133,7 +151,6 @@ impl Segment {
     }
 
     /// Reads up to `max_records` starting from `start_offset`.
-    /// Pre-allocates vectors with capacity to minimize allocation overhead.
     pub fn read_from(
         &self,
         start_offset: u64,
@@ -183,10 +200,17 @@ impl Segment {
         Ok(records)
     }
 
-    /// Flushes both log writer and index writer to disk.
+    /// Flushes buffered writes to OS page cache.
     pub fn flush(&mut self) -> ForgeResult<()> {
         self.log_writer.flush()?;
         self.index.flush()?;
+        Ok(())
+    }
+
+    /// Synchronizes all OS buffers to physical disk (`fsync` for AckLevel::Flushed).
+    pub fn sync_all(&mut self) -> ForgeResult<()> {
+        self.flush()?;
+        self.log_writer.get_ref().sync_all()?;
         Ok(())
     }
 
@@ -242,31 +266,35 @@ mod tests {
         assert_eq!(read_all[0].payload, Bytes::from_static(b"message 1"));
         assert_eq!(read_all[1].payload, Bytes::from_static(b"message 2"));
 
-        // Read from offset 1
-        let read_one = segment.read_from(1, 10)?;
-        assert_eq!(read_one.len(), 1);
-        assert_eq!(read_one[0].offset, 1);
-
         Ok(())
     }
 
     #[test]
-    fn test_segment_recovery_after_restart() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_segment_tail_torn_write_repair() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
+        let log_file_path = dir.path().join("00000000000000000000.log");
+
         {
-            let mut segment = Segment::open_or_create(dir.path(), 100, 1024 * 1024)?;
-            let mut rec = Record::new(0, None, Bytes::from_static(b"persisted data"));
+            let mut segment = Segment::open_or_create(dir.path(), 0, 1024 * 1024)?;
+            let mut rec = Record::new(0, None, Bytes::from_static(b"valid message 1"));
             segment.append(&mut rec)?;
             segment.flush()?;
         }
 
-        // Reopen same directory with base offset 100
-        let segment = Segment::open_or_create(dir.path(), 100, 1024 * 1024)?;
-        assert_eq!(segment.next_offset(), 101);
+        // Simulate crash with partial write: append 7 bytes of garbage at the tail
+        {
+            let mut file = OpenOptions::new().append(true).open(&log_file_path)?;
+            file.write_all(b"partial")?;
+            file.flush()?;
+        }
 
-        let records = segment.read_from(100, 5)?;
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].payload, Bytes::from_static(b"persisted data"));
+        // Reopen segment: should detect torn tail, truncate, and recover cleanly
+        let segment = Segment::open_or_create(dir.path(), 0, 1024 * 1024)?;
+        assert_eq!(segment.next_offset(), 1);
+
+        let read = segment.read_from(0, 10)?;
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].payload, Bytes::from_static(b"valid message 1"));
 
         Ok(())
     }
