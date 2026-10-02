@@ -1,0 +1,9 @@
+# Rust
+/target
+
+# Broker storage
+/data
+
+# Zed
+.zed/
+.zed-settings.json
