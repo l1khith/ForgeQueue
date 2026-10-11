@@ -21,6 +21,8 @@ pub enum ApiKey {
     HeartbeatResponse = 10,
     ReplicaFetch = 11,
     ReplicaFetchResponse = 12,
+    Metadata = 13,
+    MetadataResponse = 14,
     Unknown = 65535,
 }
 
@@ -39,6 +41,8 @@ impl From<u16> for ApiKey {
             10 => ApiKey::HeartbeatResponse,
             11 => ApiKey::ReplicaFetch,
             12 => ApiKey::ReplicaFetchResponse,
+            13 => ApiKey::Metadata,
+            14 => ApiKey::MetadataResponse,
             _ => ApiKey::Unknown,
         }
     }

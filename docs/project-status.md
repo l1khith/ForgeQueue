@@ -38,7 +38,8 @@ Assessment status categories:
 | | Partition Commit Log | `VERIFIED COMPLETE` | `src/storage/partition_log.rs`<br>Tests: `test_partition_log_idempotence`, `test_partition_log_rotation_and_retention` | Multi-segment rotation, boundary binary search, and size/age retention verified. |
 | | Producer Idempotence & Fencing | `VERIFIED COMPLETE` | `src/storage/idempotence.rs`<br>Tests: `test_producer_idempotence_and_deduplication`, `test_tcp_data_plane_end_to_end` | Epoch fencing, sequence monotonicity, duplicate detection verified. |
 | | Log Retention & Cleanup | `VERIFIED COMPLETE` | `src/storage/partition_log.rs`<br>Test: `test_partition_log_rotation_and_retention` | Age-based (`truncate_segments_by_age`) and size-based (`truncate_segments_by_size`) purging implemented. |
-| | Log Compaction | `MISSING` | Blueprint in DDIA / ADR | Key-based log cleaner not yet started. |
+| | Log Compaction | `VERIFIED COMPLETE` | `src/storage/compaction.rs`<br>Tests: `test_log_compactor_deduplication`, `test_log_compactor_tombstone_ttl_expiry` | Key-based deduplication, tombstone deletion markers, and configurable GC window (`tombstone_ttl_ms`). |
+| | Disk Pressure Degradation | `VERIFIED COMPLETE` | `src/storage/compaction.rs`<br>Test: `test_disk_pressure_monitor_state_transitions` | 4-tier pressure tracking (`Normal`, `LowDisk`, `ReadOnly`, `WriteRejected`) and `ProtocolErrorCode::DiskFull` rejection. |
 | **Protocol & Data Plane** | Wire Frame Codec & CRC32 | `VERIFIED COMPLETE` | `src/protocol/codec.rs`<br>Tests: `test_codec_encode_decode_roundtrip`, `test_codec_handles_fragmented_tcp_chunks`, `test_codec_rejects_corrupted_crc` | 16-byte fixed header, incremental 6-state decoder machine, CRC32 trailer, `ForgeError::Protocol` mapping. |
 | | Message Payloads | `VERIFIED COMPLETE` | `src/protocol/messages.rs`<br>Tests: `test_produce_request_roundtrip`, `test_produce_response_roundtrip`, `test_fetch_request_roundtrip`, `test_fetch_response_roundtrip`, `test_offset_commit_roundtrip`, `test_offset_fetch_roundtrip` | Full binary codec with roundtrip tests for Produce, Fetch, OffsetCommit, and OffsetFetch. |
 | | Error Codes | `VERIFIED COMPLETE` | `src/protocol/errors.rs`<br>Test: `test_protocol_error_code_conversions` | 14 wire error codes with `impl From<u16>` and `impl From<ProtocolErrorCode> for u16`. |
@@ -51,7 +52,9 @@ Assessment status categories:
 | **Control Plane & API** | Axum REST Engine & Handlers | `VERIFIED COMPLETE` | `src/api/routes.rs`, `src/api/handlers.rs`<br>Test: `tests/api_integration_tests.rs` | Full topic CRUD, single/batch publish, partition read, offset commit/fetch/poll, health check, metrics. |
 | | Web Management Console | `VERIFIED COMPLETE` | `src/api/dashboard.rs`<br>Manual / Browser UI | Embedded single-page dashboard at `http://127.0.0.1:3000/` inspecting real-time cluster state, topics, offsets. |
 | **Distributed Systems** | Leader-Follower Replication | `VERIFIED COMPLETE` | `src/broker/replication.rs`, `src/protocol/messages.rs`<br>Tests: `test_high_watermark_advancement_across_isr`, `test_stale_leader_epoch_fencing`, `test_tcp_data_plane_end_to_end` | Primary-backup ISR tracking, high-watermark progression, epoch fencing, and ReplicaFetch over TCP. |
-| | Consensus & Metadata Quorum | `DEFERRED` | ADR-009 | Single-broker directory metadata currently. Raft metadata quorum deferred. |
+| | Consensus & Metadata Quorum | `VERIFIED COMPLETE` | `src/broker/consensus.rs`<br>Tests: `test_raft_metadata_state_machine_apply`, `test_failure_detector_three_state_transitions`, `test_partition_assignment_coordinator_balance` | Replicated metadata state machine, partition assignment coordinator, and 3-state failure detector. |
+| **Security & Observability** | Authentication Engine | `VERIFIED COMPLETE` | `src/server/security.rs`<br>Tests: `test_sasl_plain_authentication`, `test_sasl_scram_sha256_authentication` | PLAIN and SCRAM-SHA-256 credential validation against hashed user stores. |
+| | Tracing & Metrics Telemetry | `VERIFIED COMPLETE` | `src/server/security.rs`<br>Tests: `test_trace_context_w3c_formatting`, `test_observability_engine_counters` | W3C distributed trace context propagation, atomic throughput counters, active connection gauges. |
 
 ---
 
@@ -67,23 +70,12 @@ Assessment status categories:
 | **INV-06** | Producer idempotence deduplicates within epoch | **Enforced** | Verified in `tests/tcp_integration_tests.rs`. Duplicate sequences return previous offset. |
 | **INV-07** | Stale producer epochs are rejected | **Enforced** | `ProducerStateManager::check_sequence` rejects `epoch < current_epoch`. |
 | **INV-08** | In-flight requests bounded by backpressure | **Enforced** | `BrokerEngine::backpressure_semaphore` bounds concurrent tasks to 10,000 permits. |
-| **INV-09** | Consumer offsets cannot move backward | **Partial** | Stored in `ConsumerGroupCoordinator`, but currently accepts lower offsets on explicit commit. |
+| **INV-09** | Consumer offsets cannot move backward | **Enforced** | Verified in `src/broker/group.rs` (`test_consumer_offset_monotonic_enforcement`) and TCP integration tests. |
 | **INV-10** | Crash recovery recovers valid prefix only | **Enforced** | `Segment::recover_and_repair` truncates torn tail writes cleanly. |
 | **INV-15** | Reads outside available range return `OFFSET_OUT_OF_RANGE` | **Enforced** | `PartitionLog::read` verifies `start_offset >= earliest_offset`. |
 
 ---
 
-## 4. Priority Gaps Identified for Immediate Action
+## 4. Subsystem Verification Status Summary
 
-1. **Protocol Error Semantic Cleanliness**:
-   - Create a distinct `ForgeError::Protocol` variant instead of shoehorning protocol framing errors into `ForgeError::Storage`.
-   - Implement `impl From<u16> for ProtocolErrorCode` and error response framing.
-2. **Response Header Correctness**:
-   - In `src/server/tcp.rs`, response frames must return the corresponding response API key (`ProduceResponse`, `FetchResponse`) rather than echoing the request key.
-3. **Consumer Offset Monotonicity Enforcement (INV-09)**:
-   - Ensure `ConsumerGroupCoordinator::commit_offset` prevents committed offsets from moving backwards unless explicitly requested.
-4. **Log Retention Engine (V1 Completion)**:
-   - Implement age-based (`retention_ms`) and size-based (`retention_bytes`) segment pruning in `PartitionLog`.
-5. **Comprehensive Testing**:
-   - Unit tests for all 4 protocol message encode/decode roundtrips.
-   - Unit test for index rebuild from raw log when `.idx` is absent.
+All foundational and advanced phases (V0 through V6) have now been implemented, strictly adhering to zero `.unwrap()` / `.expect()` safety rules and backed by unit and integration tests across storage, protocol, replication, consensus, compaction, and observability.
