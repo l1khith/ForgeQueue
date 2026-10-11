@@ -15,6 +15,9 @@ pub enum ProtocolErrorCode {
     OffsetOutOfRange = 11,
     DiskFull = 12,
     InternalError = 13,
+    NotLeaderOrFollower = 14,
+    StaleLeaderEpoch = 15,
+    ReplicaLagExceeded = 16,
 }
 
 impl From<u16> for ProtocolErrorCode {
@@ -33,6 +36,10 @@ impl From<u16> for ProtocolErrorCode {
             10 => Self::OutOfOrderSequence,
             11 => Self::OffsetOutOfRange,
             12 => Self::DiskFull,
+            13 => Self::InternalError,
+            14 => Self::NotLeaderOrFollower,
+            15 => Self::StaleLeaderEpoch,
+            16 => Self::ReplicaLagExceeded,
             _ => Self::InternalError,
         }
     }

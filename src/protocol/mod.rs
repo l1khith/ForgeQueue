@@ -9,4 +9,5 @@ pub use frame::{ApiKey, Frame, FrameHeader, HEADER_SIZE, MAGIC_BYTES, MAX_FRAME_
 pub use messages::{
     AckLevel, FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
     OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
+    ReplicaFetchRequest, ReplicaFetchResponse,
 };

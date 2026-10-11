@@ -9,6 +9,7 @@ use crate::protocol::frame::ApiKey;
 use crate::protocol::messages::{
     FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
     OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
+    ReplicaFetchRequest, ReplicaFetchResponse,
 };
 
 /// High-performance asynchronous binary client for ForgeQueue TCP data plane.
@@ -75,6 +76,18 @@ impl ForgeClient {
 
         let resp_frame = self.read_frame().await?;
         OffsetFetchResponse::decode(resp_frame.body)
+    }
+
+    /// Sends a ReplicaFetchRequest and awaits the parsed ReplicaFetchResponse (V3 Replication Stream).
+    pub async fn replica_fetch(&mut self, req: ReplicaFetchRequest) -> ForgeResult<ReplicaFetchResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::ReplicaFetch, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        ReplicaFetchResponse::decode(resp_frame.body)
     }
 
     async fn read_frame(&mut self) -> ForgeResult<crate::protocol::frame::Frame> {

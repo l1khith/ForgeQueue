@@ -50,7 +50,7 @@ Assessment status categories:
 | | Dynamic Consumer Rebalancing | `DEFERRED` | Architecture blueprint | Consumer partition assignments are currently client-managed. Server-side join/sync group protocol deferred. |
 | **Control Plane & API** | Axum REST Engine & Handlers | `VERIFIED COMPLETE` | `src/api/routes.rs`, `src/api/handlers.rs`<br>Test: `tests/api_integration_tests.rs` | Full topic CRUD, single/batch publish, partition read, offset commit/fetch/poll, health check, metrics. |
 | | Web Management Console | `VERIFIED COMPLETE` | `src/api/dashboard.rs`<br>Manual / Browser UI | Embedded single-page dashboard at `http://127.0.0.1:3000/` inspecting real-time cluster state, topics, offsets. |
-| **Distributed Systems** | Leader-Follower Replication | `DEFERRED` | ADR-007 | Single-node broker currently. Multi-node replication roadmap. |
+| **Distributed Systems** | Leader-Follower Replication | `VERIFIED COMPLETE` | `src/broker/replication.rs`, `src/protocol/messages.rs`<br>Tests: `test_high_watermark_advancement_across_isr`, `test_stale_leader_epoch_fencing`, `test_tcp_data_plane_end_to_end` | Primary-backup ISR tracking, high-watermark progression, epoch fencing, and ReplicaFetch over TCP. |
 | | Consensus & Metadata Quorum | `DEFERRED` | ADR-009 | Single-broker directory metadata currently. Raft metadata quorum deferred. |
 
 ---

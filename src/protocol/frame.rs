@@ -19,6 +19,8 @@ pub enum ApiKey {
     OffsetFetchResponse = 8,
     Heartbeat = 9,
     HeartbeatResponse = 10,
+    ReplicaFetch = 11,
+    ReplicaFetchResponse = 12,
     Unknown = 65535,
 }
 
@@ -35,6 +37,8 @@ impl From<u16> for ApiKey {
             8 => ApiKey::OffsetFetchResponse,
             9 => ApiKey::Heartbeat,
             10 => ApiKey::HeartbeatResponse,
+            11 => ApiKey::ReplicaFetch,
+            12 => ApiKey::ReplicaFetchResponse,
             _ => ApiKey::Unknown,
         }
     }

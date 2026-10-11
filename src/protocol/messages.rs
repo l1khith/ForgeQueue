@@ -574,6 +574,155 @@ impl OffsetFetchResponse {
     }
 }
 
+/// Request sent by a follower replica to pull records from the partition leader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplicaFetchRequest {
+    pub replica_id: u32,
+    pub topic: String,
+    pub partition: u32,
+    pub fetch_offset: u64,
+    pub leader_epoch: u32,
+    pub max_bytes: u32,
+}
+
+impl ReplicaFetchRequest {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(4 + 2 + topic_bytes.len() + 4 + 8 + 4 + 4);
+        buf.put_u32(self.replica_id);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.fetch_offset);
+        buf.put_u32(self.leader_epoch);
+        buf.put_u32(self.max_bytes);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 4 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated replica fetch request".to_string(),
+            });
+        }
+        let replica_id = src.get_u32();
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 + 4 + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated replica fetch request body".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+        let partition = src.get_u32();
+        let fetch_offset = src.get_u64();
+        let leader_epoch = src.get_u32();
+        let max_bytes = src.get_u32();
+
+        Ok(Self {
+            replica_id,
+            topic,
+            partition,
+            fetch_offset,
+            leader_epoch,
+            max_bytes,
+        })
+    }
+}
+
+/// Response returned by the partition leader to a follower replica.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplicaFetchResponse {
+    pub error_code: ProtocolErrorCode,
+    pub topic: String,
+    pub partition: u32,
+    pub leader_epoch: u32,
+    pub high_watermark: u64,
+    pub records: Vec<Record>,
+}
+
+impl ReplicaFetchResponse {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(512);
+        buf.put_u16(self.error_code as u16);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u32(self.leader_epoch);
+        buf.put_u64(self.high_watermark);
+
+        buf.put_u32(self.records.len() as u32);
+        for record in &self.records {
+            let encoded_rec = record.encode();
+            buf.put_u32(encoded_rec.len() as u32);
+            buf.put_slice(&encoded_rec);
+        }
+
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated replica fetch response".to_string(),
+            });
+        }
+        let error_code = ProtocolErrorCode::from_u16(src.get_u16());
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 4 + 8 + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated replica fetch response body".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+        let partition = src.get_u32();
+        let leader_epoch = src.get_u32();
+        let high_watermark = src.get_u64();
+
+        let count = src.get_u32() as usize;
+        let mut records = Vec::with_capacity(count);
+        for _ in 0..count {
+            if src.remaining() < 4 {
+                return Err(ForgeError::Protocol {
+                    code: ProtocolErrorCode::InvalidFrame,
+                    message: "Truncated record length in replica fetch response".to_string(),
+                });
+            }
+            let rec_len = src.get_u32() as usize;
+            if src.remaining() < rec_len {
+                return Err(ForgeError::Protocol {
+                    code: ProtocolErrorCode::InvalidFrame,
+                    message: "Truncated record payload in replica fetch response".to_string(),
+                });
+            }
+            let rec_bytes = src.split_to(rec_len);
+            let (rec, _) = Record::decode(rec_bytes)?;
+            records.push(rec);
+        }
+
+        Ok(Self {
+            error_code,
+            topic,
+            partition,
+            leader_epoch,
+            high_watermark,
+            records,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

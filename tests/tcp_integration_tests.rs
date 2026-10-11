@@ -7,6 +7,7 @@ use forgequeue::broker::engine::BrokerEngine;
 use forgequeue::protocol::errors::ProtocolErrorCode;
 use forgequeue::protocol::messages::{
     AckLevel, FetchRequest, OffsetCommitRequest, OffsetFetchRequest, ProduceRequest,
+    ReplicaFetchRequest,
 };
 use forgequeue::server::{ForgeClient, TcpDataServer};
 
@@ -150,6 +151,22 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
     };
     let bad_res = client.commit_offset(bad_commit).await?;
     assert_eq!(bad_res.error_code, ProtocolErrorCode::OutOfOrderSequence);
+
+    // 10. Follower ReplicaFetch stream over TCP
+    let replica_req = ReplicaFetchRequest {
+        replica_id: 102,
+        topic: "telemetry".to_string(),
+        partition: 0,
+        fetch_offset: 0,
+        leader_epoch: 1,
+        max_bytes: 65536,
+    };
+    let replica_res = client.replica_fetch(replica_req).await?;
+    assert_eq!(replica_res.error_code, ProtocolErrorCode::Ok);
+    assert_eq!(replica_res.topic, "telemetry");
+    assert_eq!(replica_res.partition, 0);
+    assert!(replica_res.records.len() >= 2);
+    assert_eq!(replica_res.records[0].payload, Bytes::from_static(b"temperature=22.5C"));
 
     Ok(())
 }

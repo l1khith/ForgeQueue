@@ -66,13 +66,13 @@
 
 ---
 
-### Phase V3: High-Availability Partition Replication (Roadmap)
+### Phase V3: High-Availability Partition Replication
 **Goal:** DDIA-grounded primary-backup partition replication with In-Sync Replica (ISR) tracking.
-- [ ] **V3.1:** Primary-follower replication protocol (`ReplicaFetch` stream).
-- [ ] **V3.2:** High-watermark commit progression (advancing commit offset only once acknowledged by quorum of ISR).
-- [ ] **V3.3:** Dynamic ISR membership management based on heartbeat and replica lag (`replica_max_lag_ms`).
-- [ ] **V3.4:** Leader epoch tracking and stale-leader fencing on failover.
-- **Gate Status:** **PLANNED (ADR-007)**.
+- [x] **V3.1:** Primary-follower replication protocol (`ReplicaFetch` stream over TCP data plane).
+- [x] **V3.2:** High-watermark commit progression (advancing commit offset only once acknowledged by quorum of ISR).
+- [x] **V3.3:** Dynamic ISR membership management based on heartbeat and replica lag (`replica_max_lag_duration`).
+- [x] **V3.4:** Leader epoch tracking and stale-leader fencing on failover (`stale_leader_epoch_fencing`).
+- **Gate Status:** **PASSED & VERIFIED COMPLETE** (100% of Phase V3 criteria verified by unit and integration tests).
 
 ---
 

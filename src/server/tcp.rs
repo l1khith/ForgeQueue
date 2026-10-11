@@ -12,6 +12,7 @@ use crate::protocol::frame::{ApiKey, Frame, FrameHeader};
 use crate::protocol::messages::{
     FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
     OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
+    ReplicaFetchRequest, ReplicaFetchResponse,
 };
 
 /// TCP Data Plane Server handling high-throughput binary protocol requests.
@@ -364,6 +365,98 @@ impl TcpDataServer {
                         magic: frame.header.magic,
                         version: frame.header.version,
                         api_key: ApiKey::OffsetFetchResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+            },
+
+            ApiKey::ReplicaFetch => match ReplicaFetchRequest::decode(frame.body) {
+                Ok(req) => {
+                    let topic_name = req.topic.clone();
+                    let partition = req.partition;
+                    let leader_epoch = req.leader_epoch;
+
+                    // Read records from the requested offset for follower replication
+                    match broker
+                        .read(&req.topic, req.partition, req.fetch_offset, 1000)
+                        .await
+                    {
+                        Ok(records) => {
+                            let high_watermark = records.last().map_or(req.fetch_offset, |r| r.offset + 1);
+                            let resp = ReplicaFetchResponse {
+                                error_code: ProtocolErrorCode::Ok,
+                                topic: topic_name,
+                                partition,
+                                leader_epoch,
+                                high_watermark,
+                                records,
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::ReplicaFetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                        Err(e) => {
+                            let code = match e {
+                                ForgeError::OffsetOutOfRange { .. } => {
+                                    ProtocolErrorCode::OffsetOutOfRange
+                                }
+                                ForgeError::TopicNotFound(_) => ProtocolErrorCode::UnknownTopic,
+                                ForgeError::PartitionNotFound { .. } => {
+                                    ProtocolErrorCode::UnknownPartition
+                                }
+                                _ => ProtocolErrorCode::InternalError,
+                            };
+                            let resp = ReplicaFetchResponse {
+                                error_code: code,
+                                topic: topic_name,
+                                partition,
+                                leader_epoch,
+                                high_watermark: 0,
+                                records: Vec::new(),
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::ReplicaFetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    let resp = ReplicaFetchResponse {
+                        error_code: ProtocolErrorCode::InvalidFrame,
+                        topic: String::new(),
+                        partition: 0,
+                        leader_epoch: 0,
+                        high_watermark: 0,
+                        records: Vec::new(),
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::ReplicaFetchResponse,
                         flags: frame.header.flags,
                         correlation_id: frame.header.correlation_id,
                         message_length: 0,
