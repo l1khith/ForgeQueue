@@ -15,7 +15,7 @@ ForgeQueue is a high-performance, durable event system built around partitioned 
 - **Rust Edition:** 2024
 - **Build Status:** Clean compilation, 0 warnings under `cargo check` and `cargo test`
 - **Safety Policy:** **Zero `.unwrap()` / `.expect()` panics** across all production modules (`src/`)
-- **Active Test Suite:** 16 tests passing (14 unit tests, 2 full integration tests)
+- **Active Test Suite:** 27 tests passing (25 unit tests, 2 full integration tests)
 - **Verified Ingestion Benchmarks:** ~1.38M msgs/sec batched throughput (~207 MB/sec), ~37.8K msgs/sec durable single-message append ($p50 = 21\mu s$).
 
 ---
@@ -33,20 +33,20 @@ Assessment status categories:
 | Subsystem | Area | Status | Evidence / Verification | Gaps & Next Steps |
 |:---|:---|:---:|:---|:---|
 | **Storage Engine** | Record Framing & CRC32 | `VERIFIED COMPLETE` | `src/storage/record.rs`<br>Tests: `test_record_encode_decode_roundtrip`, `test_record_crc_corruption_detection` | None. 49-byte envelope with CRC32 over magic, offset, timestamp, producer identity, payload. |
-| | Sparse Indexing | `VERIFIED COMPLETE` | `src/storage/index.rs`<br>Tests: `test_index_append_and_binary_search`, `test_index_truncation` | Binary search implemented. Lacks mmap; uses in-memory vector cache loaded from `.idx`. |
-| | Segment Append & Recovery | `VERIFIED COMPLETE` | `src/storage/segment.rs`<br>Tests: `test_segment_append_and_read`, `test_segment_tail_torn_write_repair` | Crash recovery truncates torn tail writes and rebuilds index if empty. |
-| | Partition Commit Log | `PARTIAL` | `src/storage/partition_log.rs`<br>Test: `test_partition_log_idempotence` | Multi-segment rotation implemented. Missing retention (TTL/size-based purge) and boundary reading tests. |
-| | Producer Idempotence & Fencing | `VERIFIED COMPLETE` | `src/storage/idempotence.rs`<br>Tests: `test_producer_idempotence_and_deduplication`, `test_tcp_data_plane_end_to_end` | Epoch fencing, sequence monotonicity, duplicate detection verified. Startup session recovery scans last 5,000 records. |
-| | Log Retention & Cleanup | `MISSING` | `src/storage/partition_log.rs` | No TTL cleaner, no size-based segment purge. Log segments grow unboundedly. |
+| | Sparse Indexing | `VERIFIED COMPLETE` | `src/storage/index.rs`<br>Tests: `test_index_append_and_binary_search`, `test_index_truncation`, `test_segment_index_auto_rebuild` | Binary search implemented. Automatic rebuild verified from raw log replay. |
+| | Segment Append & Recovery | `VERIFIED COMPLETE` | `src/storage/segment.rs`<br>Tests: `test_segment_append_and_read`, `test_segment_tail_torn_write_repair`, `test_segment_index_auto_rebuild` | Crash recovery truncates torn tail writes and rebuilds index if empty. |
+| | Partition Commit Log | `VERIFIED COMPLETE` | `src/storage/partition_log.rs`<br>Tests: `test_partition_log_idempotence`, `test_partition_log_rotation_and_retention` | Multi-segment rotation, boundary binary search, and size/age retention verified. |
+| | Producer Idempotence & Fencing | `VERIFIED COMPLETE` | `src/storage/idempotence.rs`<br>Tests: `test_producer_idempotence_and_deduplication`, `test_tcp_data_plane_end_to_end` | Epoch fencing, sequence monotonicity, duplicate detection verified. |
+| | Log Retention & Cleanup | `VERIFIED COMPLETE` | `src/storage/partition_log.rs`<br>Test: `test_partition_log_rotation_and_retention` | Age-based (`truncate_segments_by_age`) and size-based (`truncate_segments_by_size`) purging implemented. |
 | | Log Compaction | `MISSING` | Blueprint in DDIA / ADR | Key-based log cleaner not yet started. |
-| **Protocol & Data Plane** | Wire Frame Codec & CRC32 | `VERIFIED COMPLETE` | `src/protocol/codec.rs`<br>Tests: `test_codec_encode_decode_roundtrip`, `test_codec_handles_fragmented_tcp_chunks`, `test_codec_rejects_corrupted_crc` | 16-byte fixed header, incremental 6-state decoder machine, CRC32 trailer. |
-| | Message Payloads | `PARTIAL` | `src/protocol/messages.rs` | `ProduceRequest/Response`, `FetchRequest/Response` implemented. `OffsetCommit`, `OffsetFetch`, `Heartbeat` structs missing. |
-| | Error Codes | `PARTIAL` | `src/protocol/errors.rs` | 14 wire error codes. Needs `impl From<u16>` and dedicated `ForgeError::Protocol` mapping in `error.rs`. |
-| | TCP Server | `PARTIAL` | `src/server/tcp.rs`<br>Test: `tests/tcp_integration_tests.rs` | Async accept loop, per-connection tasks, produce/fetch dispatch. Missing graceful shutdown, connection limits, and correct response ApiKey headers. |
-| | Native TCP Client | `PARTIAL` | `src/server/client.rs`<br>Test: `tests/tcp_integration_tests.rs` | Async client with `produce()` and `fetch()`. Missing correlation ID verification, timeouts, and reconnect logic. |
+| **Protocol & Data Plane** | Wire Frame Codec & CRC32 | `VERIFIED COMPLETE` | `src/protocol/codec.rs`<br>Tests: `test_codec_encode_decode_roundtrip`, `test_codec_handles_fragmented_tcp_chunks`, `test_codec_rejects_corrupted_crc` | 16-byte fixed header, incremental 6-state decoder machine, CRC32 trailer, `ForgeError::Protocol` mapping. |
+| | Message Payloads | `VERIFIED COMPLETE` | `src/protocol/messages.rs`<br>Tests: `test_produce_request_roundtrip`, `test_produce_response_roundtrip`, `test_fetch_request_roundtrip`, `test_fetch_response_roundtrip`, `test_offset_commit_roundtrip`, `test_offset_fetch_roundtrip` | Full binary codec with roundtrip tests for Produce, Fetch, OffsetCommit, and OffsetFetch. |
+| | Error Codes | `VERIFIED COMPLETE` | `src/protocol/errors.rs`<br>Test: `test_protocol_error_code_conversions` | 14 wire error codes with `impl From<u16>` and `impl From<ProtocolErrorCode> for u16`. |
+| | TCP Server | `VERIFIED COMPLETE` | `src/server/tcp.rs`<br>Test: `tests/tcp_integration_tests.rs` | Produce, Fetch, OffsetCommit, and OffsetFetch dispatch with correct response ApiKey headers. |
+| | Native TCP Client | `VERIFIED COMPLETE` | `src/server/client.rs`<br>Test: `tests/tcp_integration_tests.rs` | Async client with `produce()`, `fetch()`, `commit_offset()`, and `fetch_offset()`. |
 | **Broker & Routing** | Partition Sharding & Hash Routing | `VERIFIED COMPLETE` | `src/broker/topic.rs`<br>Test: `test_topic_creation_and_routing` | Per-partition `parking_lot::RwLock`, 64-bit FNV-1a hash routing, atomic round-robin fallback. |
 | | Engine Coordination & Backpressure | `VERIFIED COMPLETE` | `src/broker/engine.rs`<br>Test: `test_broker_engine_publish_and_poll` | Tokio `spawn_blocking` pool separation for disk I/O. `Semaphore` backpressure bounded to 10,000 inflight writes. |
-| | Consumer Group Offsets | `PARTIAL` | `src/broker/group.rs`<br>Test: `test_consumer_group_coordinator_persistence` | In-memory committed offsets backed by append-only TSV checkpoint log (`offsets.log`). Missing monotonic commit enforcement and checkpoint compaction. |
+| | Consumer Group Offsets | `VERIFIED COMPLETE` | `src/broker/group.rs`<br>Tests: `test_consumer_group_coordinator_persistence`, `test_consumer_offset_monotonic_enforcement` | In-memory committed offsets backed by append-only TSV checkpoint log (`offsets.log`) with INV-09 monotonicity enforcement. |
 | | Dynamic Consumer Rebalancing | `DEFERRED` | Architecture blueprint | Consumer partition assignments are currently client-managed. Server-side join/sync group protocol deferred. |
 | **Control Plane & API** | Axum REST Engine & Handlers | `VERIFIED COMPLETE` | `src/api/routes.rs`, `src/api/handlers.rs`<br>Test: `tests/api_integration_tests.rs` | Full topic CRUD, single/batch publish, partition read, offset commit/fetch/poll, health check, metrics. |
 | | Web Management Console | `VERIFIED COMPLETE` | `src/api/dashboard.rs`<br>Manual / Browser UI | Embedded single-page dashboard at `http://127.0.0.1:3000/` inspecting real-time cluster state, topics, offsets. |

@@ -5,7 +5,9 @@ use tempfile::tempdir;
 
 use forgequeue::broker::engine::BrokerEngine;
 use forgequeue::protocol::errors::ProtocolErrorCode;
-use forgequeue::protocol::messages::{AckLevel, FetchRequest, ProduceRequest};
+use forgequeue::protocol::messages::{
+    AckLevel, FetchRequest, OffsetCommitRequest, OffsetFetchRequest, ProduceRequest,
+};
 use forgequeue::server::{ForgeClient, TcpDataServer};
 
 #[tokio::test]
@@ -117,6 +119,37 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
     };
     let res_stale = client.produce(req_stale).await?;
     assert_eq!(res_stale.error_code, ProtocolErrorCode::InvalidProducerEpoch);
+
+    // 7. TCP Consumer Group Offset Commit
+    let commit_req = OffsetCommitRequest {
+        group: "stream-workers".to_string(),
+        topic: "telemetry".to_string(),
+        partition: 0,
+        offset: 1,
+    };
+    let commit_res = client.commit_offset(commit_req).await?;
+    assert_eq!(commit_res.error_code, ProtocolErrorCode::Ok);
+    assert_eq!(commit_res.committed_offset, 1);
+
+    // 8. TCP Consumer Group Offset Fetch
+    let fetch_off_req = OffsetFetchRequest {
+        group: "stream-workers".to_string(),
+        topic: "telemetry".to_string(),
+        partition: 0,
+    };
+    let fetch_off_res = client.fetch_offset(fetch_off_req).await?;
+    assert_eq!(fetch_off_res.error_code, ProtocolErrorCode::Ok);
+    assert_eq!(fetch_off_res.offset, Some(1));
+
+    // 9. Monotonicity violation over TCP (attempt backward commit: 0 < 1)
+    let bad_commit = OffsetCommitRequest {
+        group: "stream-workers".to_string(),
+        topic: "telemetry".to_string(),
+        partition: 0,
+        offset: 0,
+    };
+    let bad_res = client.commit_offset(bad_commit).await?;
+    assert_eq!(bad_res.error_code, ProtocolErrorCode::OutOfOrderSequence);
 
     Ok(())
 }

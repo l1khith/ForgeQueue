@@ -6,4 +6,7 @@ pub mod messages;
 pub use codec::FrameDecoder;
 pub use errors::ProtocolErrorCode;
 pub use frame::{ApiKey, Frame, FrameHeader, HEADER_SIZE, MAGIC_BYTES, MAX_FRAME_SIZE};
-pub use messages::{AckLevel, FetchRequest, FetchResponse, ProduceRequest, ProduceResponse};
+pub use messages::{
+    AckLevel, FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
+    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
+};

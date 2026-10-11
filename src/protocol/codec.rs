@@ -38,18 +38,21 @@ impl FrameDecoder {
         let mut header_slice = &self.buffer[..HEADER_SIZE];
         let magic = header_slice.get_u16();
         if magic != MAGIC_BYTES {
-            return Err(ForgeError::Storage(format!(
-                "Invalid protocol magic byte: expected 0x{:04x}, found 0x{:04x}",
-                MAGIC_BYTES, magic
-            )));
+            return Err(ForgeError::Protocol {
+                code: crate::protocol::errors::ProtocolErrorCode::InvalidMagic,
+                message: format!(
+                    "Invalid protocol magic byte: expected 0x{:04x}, found 0x{:04x}",
+                    MAGIC_BYTES, magic
+                ),
+            });
         }
 
         let version = header_slice.get_u16();
         if version != PROTOCOL_VERSION_1 {
-            return Err(ForgeError::Storage(format!(
-                "Unsupported protocol version: {}",
-                version
-            )));
+            return Err(ForgeError::Protocol {
+                code: crate::protocol::errors::ProtocolErrorCode::UnsupportedVersion,
+                message: format!("Unsupported protocol version: {}", version),
+            });
         }
 
         let api_key_raw = header_slice.get_u16();
@@ -60,10 +63,13 @@ impl FrameDecoder {
 
         // State 2: VALIDATE_LENGTH
         if message_length as usize > MAX_FRAME_SIZE {
-            return Err(ForgeError::Storage(format!(
-                "Frame length {} exceeds maximum allowed {}",
-                message_length, MAX_FRAME_SIZE
-            )));
+            return Err(ForgeError::Protocol {
+                code: crate::protocol::errors::ProtocolErrorCode::FrameTooLarge,
+                message: format!(
+                    "Frame length {} exceeds maximum allowed {}",
+                    message_length, MAX_FRAME_SIZE
+                ),
+            });
         }
 
         let total_frame_size = HEADER_SIZE + message_length as usize + TRAILER_SIZE;

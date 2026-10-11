@@ -7,7 +7,8 @@ use crate::error::{ForgeError, ForgeResult};
 use crate::protocol::codec::FrameDecoder;
 use crate::protocol::frame::ApiKey;
 use crate::protocol::messages::{
-    FetchRequest, FetchResponse, ProduceRequest, ProduceResponse,
+    FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
+    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
 };
 
 /// High-performance asynchronous binary client for ForgeQueue TCP data plane.
@@ -50,6 +51,30 @@ impl ForgeClient {
 
         let resp_frame = self.read_frame().await?;
         FetchResponse::decode(resp_frame.body)
+    }
+
+    /// Sends an OffsetCommitRequest and awaits the parsed OffsetCommitResponse.
+    pub async fn commit_offset(&mut self, req: OffsetCommitRequest) -> ForgeResult<OffsetCommitResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::OffsetCommit, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        OffsetCommitResponse::decode(resp_frame.body)
+    }
+
+    /// Sends an OffsetFetchRequest and awaits the parsed OffsetFetchResponse.
+    pub async fn fetch_offset(&mut self, req: OffsetFetchRequest) -> ForgeResult<OffsetFetchResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::OffsetFetch, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        OffsetFetchResponse::decode(resp_frame.body)
     }
 
     async fn read_frame(&mut self) -> ForgeResult<crate::protocol::frame::Frame> {

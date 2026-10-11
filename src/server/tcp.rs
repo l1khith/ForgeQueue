@@ -10,7 +10,8 @@ use crate::protocol::codec::FrameDecoder;
 use crate::protocol::errors::ProtocolErrorCode;
 use crate::protocol::frame::{ApiKey, Frame, FrameHeader};
 use crate::protocol::messages::{
-    FetchRequest, FetchResponse, ProduceRequest, ProduceResponse,
+    FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
+    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
 };
 
 /// TCP Data Plane Server handling high-throughput binary protocol requests.
@@ -255,6 +256,114 @@ impl TcpDataServer {
                         magic: frame.header.magic,
                         version: frame.header.version,
                         api_key: ApiKey::FetchResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+            },
+
+            ApiKey::OffsetCommit => match OffsetCommitRequest::decode(frame.body) {
+                Ok(req) => {
+                    let (group, topic, partition, offset) = (req.group, req.topic, req.partition, req.offset);
+                    let result = broker.commit_offset(&group, &topic, partition, offset);
+                    let (error_code, committed_offset) = match result {
+                        Ok(_) => (ProtocolErrorCode::Ok, offset),
+                        Err(e) => {
+                            let code = match e {
+                                ForgeError::GroupNotFound(_) => ProtocolErrorCode::UnknownTopic,
+                                ForgeError::Storage(ref s) if s.contains("INV-09 violation") => {
+                                    ProtocolErrorCode::OutOfOrderSequence
+                                }
+                                _ => ProtocolErrorCode::InternalError,
+                            };
+                            (code, 0)
+                        }
+                    };
+
+                    let resp = OffsetCommitResponse {
+                        error_code,
+                        group,
+                        topic,
+                        partition,
+                        committed_offset,
+                    };
+
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::OffsetCommitResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+                Err(_) => {
+                    let resp = OffsetCommitResponse {
+                        error_code: ProtocolErrorCode::InvalidFrame,
+                        group: String::new(),
+                        topic: String::new(),
+                        partition: 0,
+                        committed_offset: 0,
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::OffsetCommitResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+            },
+
+            ApiKey::OffsetFetch => match OffsetFetchRequest::decode(frame.body) {
+                Ok(req) => {
+                    let offset = broker.get_offset(&req.group, &req.topic, req.partition);
+                    let resp = OffsetFetchResponse {
+                        error_code: ProtocolErrorCode::Ok,
+                        group: req.group,
+                        topic: req.topic,
+                        partition: req.partition,
+                        offset,
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::OffsetFetchResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+                Err(_) => {
+                    let resp = OffsetFetchResponse {
+                        error_code: ProtocolErrorCode::InvalidFrame,
+                        group: String::new(),
+                        topic: String::new(),
+                        partition: 0,
+                        offset: None,
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::OffsetFetchResponse,
                         flags: frame.header.flags,
                         correlation_id: frame.header.correlation_id,
                         message_length: 0,

@@ -41,6 +41,12 @@ pub enum ForgeError {
     #[error("Serialization error: {0}")]
     Serialization(String),
 
+    #[error("Protocol error ({code:?}): {message}")]
+    Protocol {
+        code: crate::protocol::errors::ProtocolErrorCode,
+        message: String,
+    },
+
     #[error("Internal engine error: {0}")]
     Internal(String),
 
@@ -73,6 +79,7 @@ impl IntoResponse for ForgeError {
             ForgeError::Io(_) | ForgeError::Storage(_) | ForgeError::Internal(_) | ForgeError::Join(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, self.to_string())
             }
+            ForgeError::Protocol { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             ForgeError::Serialization(_) => (StatusCode::BAD_REQUEST, self.to_string()),
         };
 

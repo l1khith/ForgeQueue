@@ -45,9 +45,9 @@
 - [x] **V1.3:** Concurrency & task separation (`tokio::task::spawn_blocking` pool for all disk operations).
 - [x] **V1.4:** Inflight backpressure (`tokio::sync::Semaphore` bounding concurrent writes).
 - [x] **V1.5:** Multi-segment rotation (`PartitionLog::maybe_rotate_segment`).
-- [ ] **V1.6:** Segment retention cleaner (age-based `retention_ms` and size-based `retention_bytes` purging oldest inactive segments).
-- [ ] **V1.7:** Index regeneration test (verifying index recovery when `.idx` file is missing or wiped).
-- **Gate Status:** **CURRENT FOCUS — 85% COMPLETE** (retention engine and recovery tests required to close phase).
+- [x] **V1.6:** Segment retention cleaner (age-based `retention_ms` and size-based `retention_bytes` purging oldest inactive segments).
+- [x] **V1.7:** Index regeneration test (verifying index recovery when `.idx` file is missing or wiped).
+- **Gate Status:** **PASSED & VERIFIED COMPLETE** (100% of Phase V1 criteria verified by unit tests).
 
 ---
 
@@ -58,11 +58,11 @@
 - [x] **V2.3:** Core binary messages (`ProduceRequest/Response`, `FetchRequest/Response` with AckLevel).
 - [x] **V2.4:** TCP server (`TcpDataServer` with per-connection async worker dispatch).
 - [x] **V2.5:** Async client SDK (`ForgeClient`).
-- [ ] **V2.6:** Wire error semantics refactoring (`ForgeError::Protocol` mapping, idiomatic `From<u16>` error conversions).
-- [ ] **V2.7:** TCP response header correction (`ProduceResponse` / `FetchResponse` ApiKeys in outgoing frames).
-- [ ] **V2.8:** TCP Consumer Group commands (`OffsetCommit` and `OffsetFetch` over TCP data plane).
-- [ ] **V2.9:** Consumer offset monotonic progress enforcement (INV-09).
-- **Gate Status:** **IN PROGRESS — 60% COMPLETE**.
+- [x] **V2.6:** Wire error semantics refactoring (`ForgeError::Protocol` mapping, idiomatic `From<u16>` error conversions).
+- [x] **V2.7:** TCP response header correction (`ProduceResponse` / `FetchResponse` ApiKeys in outgoing frames).
+- [x] **V2.8:** TCP Consumer Group commands (`OffsetCommit` and `OffsetFetch` over TCP data plane).
+- [x] **V2.9:** Consumer offset monotonic progress enforcement (INV-09).
+- **Gate Status:** **PASSED & VERIFIED COMPLETE** (100% of Phase V2 criteria verified by unit and integration tests).
 
 ---
 

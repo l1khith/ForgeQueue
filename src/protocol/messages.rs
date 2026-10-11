@@ -287,6 +287,293 @@ impl FetchResponse {
     }
 }
 
+/// Request to commit a consumer group offset for a topic partition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetCommitRequest {
+    pub group: String,
+    pub topic: String,
+    pub partition: u32,
+    pub offset: u64,
+}
+
+impl OffsetCommitRequest {
+    pub fn encode(&self) -> Bytes {
+        let group_bytes = self.group.as_bytes();
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
+        buf.put_u16(group_bytes.len() as u16);
+        buf.put_slice(group_bytes);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.offset);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated offset commit request".to_string(),
+            });
+        }
+        let group_len = src.get_u16() as usize;
+        if src.remaining() < group_len + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated group in commit request".to_string(),
+            });
+        }
+        let group_bytes = src.split_to(group_len);
+        let group = String::from_utf8(group_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated topic in commit request".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let partition = src.get_u32();
+        let offset = src.get_u64();
+
+        Ok(Self {
+            group,
+            topic,
+            partition,
+            offset,
+        })
+    }
+}
+
+/// Response returned from an offset commit request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetCommitResponse {
+    pub error_code: ProtocolErrorCode,
+    pub group: String,
+    pub topic: String,
+    pub partition: u32,
+    pub committed_offset: u64,
+}
+
+impl OffsetCommitResponse {
+    pub fn encode(&self) -> Bytes {
+        let group_bytes = self.group.as_bytes();
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
+        buf.put_u16(self.error_code as u16);
+        buf.put_u16(group_bytes.len() as u16);
+        buf.put_slice(group_bytes);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.committed_offset);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated offset commit response".to_string(),
+            });
+        }
+        let error_code = ProtocolErrorCode::from_u16(src.get_u16());
+        let group_len = src.get_u16() as usize;
+        if src.remaining() < group_len + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated group in commit response".to_string(),
+            });
+        }
+        let group_bytes = src.split_to(group_len);
+        let group = String::from_utf8(group_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated topic in commit response".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let partition = src.get_u32();
+        let committed_offset = src.get_u64();
+
+        Ok(Self {
+            error_code,
+            group,
+            topic,
+            partition,
+            committed_offset,
+        })
+    }
+}
+
+/// Request to fetch committed offset for a consumer group, topic, and partition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetFetchRequest {
+    pub group: String,
+    pub topic: String,
+    pub partition: u32,
+}
+
+impl OffsetFetchRequest {
+    pub fn encode(&self) -> Bytes {
+        let group_bytes = self.group.as_bytes();
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + group_bytes.len() + 2 + topic_bytes.len() + 4);
+        buf.put_u16(group_bytes.len() as u16);
+        buf.put_slice(group_bytes);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated offset fetch request".to_string(),
+            });
+        }
+        let group_len = src.get_u16() as usize;
+        if src.remaining() < group_len + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated group in offset fetch request".to_string(),
+            });
+        }
+        let group_bytes = src.split_to(group_len);
+        let group = String::from_utf8(group_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated topic in offset fetch request".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let partition = src.get_u32();
+
+        Ok(Self {
+            group,
+            topic,
+            partition,
+        })
+    }
+}
+
+/// Response returned from an offset fetch request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetFetchResponse {
+    pub error_code: ProtocolErrorCode,
+    pub group: String,
+    pub topic: String,
+    pub partition: u32,
+    pub offset: Option<u64>,
+}
+
+impl OffsetFetchResponse {
+    pub fn encode(&self) -> Bytes {
+        let group_bytes = self.group.as_bytes();
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 9);
+        buf.put_u16(self.error_code as u16);
+        buf.put_u16(group_bytes.len() as u16);
+        buf.put_slice(group_bytes);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        match self.offset {
+            Some(off) => {
+                buf.put_u8(1);
+                buf.put_u64(off);
+            }
+            None => {
+                buf.put_u8(0);
+                buf.put_u64(0);
+            }
+        }
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated offset fetch response".to_string(),
+            });
+        }
+        let error_code = ProtocolErrorCode::from_u16(src.get_u16());
+        let group_len = src.get_u16() as usize;
+        if src.remaining() < group_len + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated group in offset fetch response".to_string(),
+            });
+        }
+        let group_bytes = src.split_to(group_len);
+        let group = String::from_utf8(group_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 1 + 8 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated topic in offset fetch response".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let partition = src.get_u32();
+        let has_offset = src.get_u8() != 0;
+        let raw_offset = src.get_u64();
+        let offset = if has_offset { Some(raw_offset) } else { None };
+
+        Ok(Self {
+            error_code,
+            group,
+            topic,
+            partition,
+            offset,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +675,69 @@ mod tests {
         assert_eq!(decoded.records.len(), 2);
         assert_eq!(decoded.records[0].offset, 10);
         assert_eq!(decoded.records[1].offset, 11);
+    }
+
+    #[test]
+    fn test_offset_commit_roundtrip() {
+        let req = OffsetCommitRequest {
+            group: "analytics-group".to_string(),
+            topic: "page_views".to_string(),
+            partition: 3,
+            offset: 49201,
+        };
+
+        let encoded = req.encode();
+        let decoded = OffsetCommitRequest::decode(encoded).expect("commit req decode should succeed");
+        assert_eq!(decoded.group, "analytics-group");
+        assert_eq!(decoded.topic, "page_views");
+        assert_eq!(decoded.partition, 3);
+        assert_eq!(decoded.offset, 49201);
+
+        let resp = OffsetCommitResponse {
+            error_code: ProtocolErrorCode::Ok,
+            group: "analytics-group".to_string(),
+            topic: "page_views".to_string(),
+            partition: 3,
+            committed_offset: 49201,
+        };
+
+        let encoded_resp = resp.encode();
+        let decoded_resp = OffsetCommitResponse::decode(encoded_resp).expect("commit resp decode should succeed");
+        assert_eq!(decoded_resp.error_code, ProtocolErrorCode::Ok);
+        assert_eq!(decoded_resp.group, "analytics-group");
+        assert_eq!(decoded_resp.topic, "page_views");
+        assert_eq!(decoded_resp.partition, 3);
+        assert_eq!(decoded_resp.committed_offset, 49201);
+    }
+
+    #[test]
+    fn test_offset_fetch_roundtrip() {
+        let req = OffsetFetchRequest {
+            group: "analytics-group".to_string(),
+            topic: "page_views".to_string(),
+            partition: 3,
+        };
+
+        let encoded = req.encode();
+        let decoded = OffsetFetchRequest::decode(encoded).expect("fetch req decode should succeed");
+        assert_eq!(decoded.group, "analytics-group");
+        assert_eq!(decoded.topic, "page_views");
+        assert_eq!(decoded.partition, 3);
+
+        let resp = OffsetFetchResponse {
+            error_code: ProtocolErrorCode::Ok,
+            group: "analytics-group".to_string(),
+            topic: "page_views".to_string(),
+            partition: 3,
+            offset: Some(49201),
+        };
+
+        let encoded_resp = resp.encode();
+        let decoded_resp = OffsetFetchResponse::decode(encoded_resp).expect("fetch resp decode should succeed");
+        assert_eq!(decoded_resp.error_code, ProtocolErrorCode::Ok);
+        assert_eq!(decoded_resp.group, "analytics-group");
+        assert_eq!(decoded_resp.topic, "page_views");
+        assert_eq!(decoded_resp.partition, 3);
+        assert_eq!(decoded_resp.offset, Some(49201));
     }
 }
