@@ -293,6 +293,61 @@ impl PartitionLog {
     pub fn partition_id(&self) -> u32 {
         self.partition_id
     }
+
+    /// Prunes inactive segments to enforce maximum partition storage bytes (INV-15).
+    /// Always retains at least the active (last) segment.
+    pub fn truncate_segments_by_size(&mut self, max_partition_bytes: u64) -> ForgeResult<usize> {
+        let mut total_bytes: u64 = self.segments.iter().map(|s| s.size_bytes()).sum();
+        let mut purged_count = 0;
+
+        while self.segments.len() > 1 && total_bytes > max_partition_bytes {
+            let removed = self.segments.remove(0);
+            total_bytes = total_bytes.saturating_sub(removed.size_bytes());
+            removed.delete_files()?;
+            purged_count += 1;
+        }
+
+        Ok(purged_count)
+    }
+
+    /// Prunes inactive segments whose newest record is older than `retention_ms`.
+    /// Always retains at least the active (last) segment.
+    pub fn truncate_segments_by_age(&mut self, retention_ms: u64) -> ForgeResult<usize> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+
+        let cutoff = now.saturating_sub(retention_ms);
+        let mut purged_count = 0;
+
+        while self.segments.len() > 1 {
+            let should_purge = {
+                let first_seg = &self.segments[0];
+                // Read last record of first segment to find its latest timestamp
+                let start = first_seg.base_offset();
+                if let Ok(records) = first_seg.read_from(start, 5000) {
+                    if let Some(last_rec) = records.last() {
+                        last_rec.timestamp_ms < cutoff
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                }
+            };
+
+            if should_purge {
+                let removed = self.segments.remove(0);
+                removed.delete_files()?;
+                purged_count += 1;
+            } else {
+                break;
+            }
+        }
+
+        Ok(purged_count)
+    }
 }
 
 #[cfg(test)]
@@ -351,6 +406,48 @@ mod tests {
                 AckLevel::Appended
             )
             .is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_partition_log_rotation_and_retention() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        // Small segment size (120 bytes) to force rotation after every ~1-2 messages
+        let mut log = PartitionLog::open(dir.path(), 0, 120)?;
+
+        let p1 = Bytes::from_static(b"large_payload_padding_data_1");
+        let p2 = Bytes::from_static(b"large_payload_padding_data_2");
+        let p3 = Bytes::from_static(b"large_payload_padding_data_3");
+
+        log.append(None, p1)?;
+        log.append(None, p2)?;
+        log.append(None, p3)?;
+
+        // Verify rotation happened
+        assert!(log.segment_count() >= 2);
+        assert_eq!(log.earliest_offset(), 0);
+        assert_eq!(log.latest_offset(), 3);
+
+        // Retention by size: purge oldest segments
+        let purged = log.truncate_segments_by_size(100)?;
+        assert!(purged >= 1);
+        assert!(log.earliest_offset() > 0);
+
+        // Reading purged offset 0 must return OffsetOutOfRange (INV-15)
+        let read_err = log.read(0, 10);
+        assert!(read_err.is_err());
+        match read_err {
+            Err(ForgeError::OffsetOutOfRange { requested, min, .. }) => {
+                assert_eq!(requested, 0);
+                assert_eq!(min, log.earliest_offset());
+            }
+            _ => panic!("Expected OffsetOutOfRange error"),
+        }
+
+        // Reading available earliest offset must succeed
+        let available = log.read(log.earliest_offset(), 10)?;
+        assert!(!available.is_empty());
 
         Ok(())
     }

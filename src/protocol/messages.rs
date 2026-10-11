@@ -286,3 +286,107 @@ impl FetchResponse {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ack_level_roundtrip() {
+        assert_eq!(AckLevel::from(0), AckLevel::None);
+        assert_eq!(AckLevel::from(1), AckLevel::Appended);
+        assert_eq!(AckLevel::from(2), AckLevel::Flushed);
+        assert_eq!(AckLevel::from(3), AckLevel::Replicated);
+    }
+
+    #[test]
+    fn test_produce_request_roundtrip() {
+        let req = ProduceRequest {
+            topic: "events.audit".to_string(),
+            partition: 2,
+            ack_level: AckLevel::Flushed,
+            producer_id: 42,
+            producer_epoch: 1,
+            sequence_number: 100,
+            key: Some(Bytes::from_static(b"user-1")),
+            payload: Bytes::from_static(b"login_success"),
+        };
+
+        let encoded = req.encode();
+        let decoded = ProduceRequest::decode(encoded).expect("decode should succeed");
+
+        assert_eq!(decoded.topic, "events.audit");
+        assert_eq!(decoded.partition, 2);
+        assert_eq!(decoded.ack_level, AckLevel::Flushed);
+        assert_eq!(decoded.producer_id, 42);
+        assert_eq!(decoded.producer_epoch, 1);
+        assert_eq!(decoded.sequence_number, 100);
+        assert_eq!(decoded.key, Some(Bytes::from_static(b"user-1")));
+        assert_eq!(decoded.payload, Bytes::from_static(b"login_success"));
+    }
+
+    #[test]
+    fn test_produce_response_roundtrip() {
+        let resp = ProduceResponse {
+            error_code: ProtocolErrorCode::Ok,
+            topic: "telemetry".to_string(),
+            partition: 0,
+            offset: 12345,
+            timestamp_ms: 1700000000000,
+        };
+
+        let encoded = resp.encode();
+        let decoded = ProduceResponse::decode(encoded).expect("decode should succeed");
+
+        assert_eq!(decoded.error_code, ProtocolErrorCode::Ok);
+        assert_eq!(decoded.topic, "telemetry");
+        assert_eq!(decoded.partition, 0);
+        assert_eq!(decoded.offset, 12345);
+        assert_eq!(decoded.timestamp_ms, 1700000000000);
+    }
+
+    #[test]
+    fn test_fetch_request_roundtrip() {
+        let req = FetchRequest {
+            topic: "orders".to_string(),
+            partition: 1,
+            offset: 500,
+            max_records: 100,
+        };
+
+        let encoded = req.encode();
+        let decoded = FetchRequest::decode(encoded).expect("decode should succeed");
+
+        assert_eq!(decoded.topic, "orders");
+        assert_eq!(decoded.partition, 1);
+        assert_eq!(decoded.offset, 500);
+        assert_eq!(decoded.max_records, 100);
+    }
+
+    #[test]
+    fn test_fetch_response_roundtrip() {
+        let mut rec1 = Record::new(10, Some(Bytes::from_static(b"k1")), Bytes::from_static(b"v1"));
+        rec1.offset = 10;
+        let mut rec2 = Record::new(11, None, Bytes::from_static(b"v2"));
+        rec2.offset = 11;
+
+        let resp = FetchResponse {
+            error_code: ProtocolErrorCode::Ok,
+            topic: "orders".to_string(),
+            partition: 1,
+            high_watermark: 12,
+            records: vec![rec1, rec2],
+        };
+
+        let encoded = resp.encode();
+        let decoded = FetchResponse::decode(encoded).expect("decode should succeed");
+
+        assert_eq!(decoded.error_code, ProtocolErrorCode::Ok);
+        assert_eq!(decoded.topic, "orders");
+        assert_eq!(decoded.partition, 1);
+        assert_eq!(decoded.high_watermark, 12);
+        assert_eq!(decoded.records.len(), 2);
+        assert_eq!(decoded.records[0].offset, 10);
+        assert_eq!(decoded.records[1].offset, 11);
+    }
+}

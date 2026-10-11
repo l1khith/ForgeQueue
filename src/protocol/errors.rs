@@ -17,8 +17,8 @@ pub enum ProtocolErrorCode {
     InternalError = 13,
 }
 
-impl ProtocolErrorCode {
-    pub fn from_u16(val: u16) -> Self {
+impl From<u16> for ProtocolErrorCode {
+    fn from(val: u16) -> Self {
         match val {
             0 => Self::Ok,
             1 => Self::InvalidMagic,
@@ -35,5 +35,31 @@ impl ProtocolErrorCode {
             12 => Self::DiskFull,
             _ => Self::InternalError,
         }
+    }
+}
+
+impl From<ProtocolErrorCode> for u16 {
+    fn from(code: ProtocolErrorCode) -> Self {
+        code as u16
+    }
+}
+
+impl ProtocolErrorCode {
+    pub fn from_u16(val: u16) -> Self {
+        Self::from(val)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_protocol_error_code_conversions() {
+        assert_eq!(ProtocolErrorCode::from(0u16), ProtocolErrorCode::Ok);
+        assert_eq!(ProtocolErrorCode::from(1u16), ProtocolErrorCode::InvalidMagic);
+        assert_eq!(ProtocolErrorCode::from(12u16), ProtocolErrorCode::DiskFull);
+        assert_eq!(ProtocolErrorCode::from(999u16), ProtocolErrorCode::InternalError);
+        assert_eq!(u16::from(ProtocolErrorCode::OutOfOrderSequence), 10u16);
     }
 }

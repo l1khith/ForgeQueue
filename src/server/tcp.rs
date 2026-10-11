@@ -8,7 +8,7 @@ use crate::broker::engine::BrokerEngine;
 use crate::error::{ForgeError, ForgeResult};
 use crate::protocol::codec::FrameDecoder;
 use crate::protocol::errors::ProtocolErrorCode;
-use crate::protocol::frame::{ApiKey, Frame};
+use crate::protocol::frame::{ApiKey, Frame, FrameHeader};
 use crate::protocol::messages::{
     FetchRequest, FetchResponse, ProduceRequest, ProduceResponse,
 };
@@ -108,8 +108,16 @@ impl TcpDataServer {
                                     .map(|d| d.as_millis() as u64)
                                     .unwrap_or(0),
                             };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::ProduceResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
                             Frame {
-                                header: frame.header,
+                                header,
                                 body: resp.encode(),
                             }
                         }
@@ -134,8 +142,16 @@ impl TcpDataServer {
                                 offset: 0,
                                 timestamp_ms: 0,
                             };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::ProduceResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
                             Frame {
-                                header: frame.header,
+                                header,
                                 body: resp.encode(),
                             }
                         }
@@ -149,8 +165,16 @@ impl TcpDataServer {
                         offset: 0,
                         timestamp_ms: 0,
                     };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::ProduceResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
                     Frame {
-                        header: frame.header,
+                        header,
                         body: resp.encode(),
                     }
                 }
@@ -173,8 +197,16 @@ impl TcpDataServer {
                                 high_watermark,
                                 records,
                             };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::FetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
                             Frame {
-                                header: frame.header,
+                                header,
                                 body: resp.encode(),
                             }
                         }
@@ -196,8 +228,16 @@ impl TcpDataServer {
                                 high_watermark: 0,
                                 records: Vec::new(),
                             };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::FetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
                             Frame {
-                                header: frame.header,
+                                header,
                                 body: resp.encode(),
                             }
                         }
@@ -211,17 +251,35 @@ impl TcpDataServer {
                         high_watermark: 0,
                         records: Vec::new(),
                     };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::FetchResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
                     Frame {
-                        header: frame.header,
+                        header,
                         body: resp.encode(),
                     }
                 }
             },
 
-            _ => Frame {
-                header: frame.header,
-                body: bytes::Bytes::new(),
-            },
+            _ => {
+                let header = FrameHeader {
+                    magic: frame.header.magic,
+                    version: frame.header.version,
+                    api_key: ApiKey::Unknown,
+                    flags: frame.header.flags,
+                    correlation_id: frame.header.correlation_id,
+                    message_length: 0,
+                };
+                Frame {
+                    header,
+                    body: bytes::Bytes::new(),
+                }
+            }
         }
     }
 }

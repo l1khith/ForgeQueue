@@ -6,7 +6,7 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use serde::Serialize;
 
-use crate::error::ForgeResult;
+use crate::error::{ForgeError, ForgeResult};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct OffsetKey {
@@ -70,6 +70,7 @@ impl ConsumerGroupCoordinator {
     }
 
     /// Commits a specific offset for a given consumer group, topic, and partition.
+    /// Enforces monotonic progress (INV-09): committed offsets cannot move backwards.
     pub fn commit_offset(
         &self,
         group: &str,
@@ -83,9 +84,18 @@ impl ConsumerGroupCoordinator {
             partition,
         };
 
-        // 1. Update in-memory state
+        // 1. Update in-memory state with monotonicity check
         {
             let mut map = self.offsets.write();
+            if let Some(&existing_offset) = map.get(&key) {
+                if offset < existing_offset {
+                    // Do not allow backwards regression without explicit administrative intervention
+                    return Err(ForgeError::Storage(format!(
+                        "Invalid offset commit: requested {} is behind currently committed offset {} (INV-09 violation)",
+                        offset, existing_offset
+                    )));
+                }
+            }
             map.insert(key, offset);
         }
 
@@ -159,6 +169,27 @@ mod tests {
 
         let list = coord2.list_all_offsets();
         assert_eq!(list.len(), 3);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_consumer_offset_monotonic_enforcement() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let coord = ConsumerGroupCoordinator::open(dir.path())?;
+
+        // Initial commit
+        coord.commit_offset("group-1", "events", 0, 100)?;
+        assert_eq!(coord.get_offset("group-1", "events", 0), Some(100));
+
+        // Advance forward -> OK
+        coord.commit_offset("group-1", "events", 0, 150)?;
+        assert_eq!(coord.get_offset("group-1", "events", 0), Some(150));
+
+        // Regress backward -> Rejected (INV-09)
+        let err = coord.commit_offset("group-1", "events", 0, 120);
+        assert!(err.is_err());
+        assert_eq!(coord.get_offset("group-1", "events", 0), Some(150));
 
         Ok(())
     }

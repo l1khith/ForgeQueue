@@ -1,0 +1,103 @@
+# ForgeQueue — Implementation Roadmap & Phase-Gate Tracker
+
+**Version:** 1.0  
+**Last Updated:** 2026-10-11  
+
+---
+
+## 1. Phase-Gate Progression Matrix
+
+```text
+  [V0: Single-Partition Log]  ✅ VERIFIED COMPLETE
+              │
+  [V1: Multi-Partition Broker] 🔄 CURRENT WORKING PHASE (85% Complete)
+              │
+  [V2: Consumer Group & Protocol] 🔄 PARTIAL (60% Complete)
+              │
+  [V3: Partition Replication] ⏳ ROADMAP
+              │
+  [V4: Consensus & Metadata]  ⏳ ROADMAP
+              │
+  [V5: Compaction & Hardening] ⏳ ROADMAP
+              │
+  [V6: Production Operability] ⏳ ROADMAP
+```
+
+---
+
+## 2. Phase Details & Gate Criteria
+
+### Phase V0: Single-Partition Log Engine
+**Goal:** Deterministic, durable, append-only log with sparse indexing and crash recovery.
+- [x] **V0.1:** Record envelope format (magic byte, CRC32, timestamps, key/payload bytes).
+- [x] **V0.2:** Sparse index format (packed 16-byte `[offset: u64, position: u64]` entries with binary search).
+- [x] **V0.3:** Segment lifecycle (open, append, boundary checks, flush, sync_all).
+- [x] **V0.4:** Crash recovery (prefix validation, tail torn write truncation, empty index auto-rebuild).
+- [x] **V0.5:** Producer state manager (epoch fencing, sequence monotonicity, duplicate detection).
+- **Gate Status:** **PASSED & VERIFIED** (all 8 unit tests in `src/storage` passing).
+
+---
+
+### Phase V1: Multi-Partition Local Broker Engine
+**Goal:** Concurrent partition management, hash routing, backpressure, and local storage retention.
+- [x] **V1.1:** Sharded topic structure (`Topic` owning `Vec<Arc<RwLock<PartitionLog>>>`).
+- [x] **V1.2:** Key partitioning (64-bit FNV-1a hashing with atomic round-robin fallback).
+- [x] **V1.3:** Concurrency & task separation (`tokio::task::spawn_blocking` pool for all disk operations).
+- [x] **V1.4:** Inflight backpressure (`tokio::sync::Semaphore` bounding concurrent writes).
+- [x] **V1.5:** Multi-segment rotation (`PartitionLog::maybe_rotate_segment`).
+- [ ] **V1.6:** Segment retention cleaner (age-based `retention_ms` and size-based `retention_bytes` purging oldest inactive segments).
+- [ ] **V1.7:** Index regeneration test (verifying index recovery when `.idx` file is missing or wiped).
+- **Gate Status:** **CURRENT FOCUS — 85% COMPLETE** (retention engine and recovery tests required to close phase).
+
+---
+
+### Phase V2: Binary TCP Protocol & Consumer Group Data Plane
+**Goal:** Custom binary wire protocol, async TCP framing, and end-to-end client/server data plane.
+- [x] **V2.1:** Wire framing specification (16-byte fixed header: Magic 0x4651, version, api_key, flags, correlation_id, length; CRC32 trailer).
+- [x] **V2.2:** Streaming frame decoder (`FrameDecoder` state machine handling TCP fragmentation and reassembly).
+- [x] **V2.3:** Core binary messages (`ProduceRequest/Response`, `FetchRequest/Response` with AckLevel).
+- [x] **V2.4:** TCP server (`TcpDataServer` with per-connection async worker dispatch).
+- [x] **V2.5:** Async client SDK (`ForgeClient`).
+- [ ] **V2.6:** Wire error semantics refactoring (`ForgeError::Protocol` mapping, idiomatic `From<u16>` error conversions).
+- [ ] **V2.7:** TCP response header correction (`ProduceResponse` / `FetchResponse` ApiKeys in outgoing frames).
+- [ ] **V2.8:** TCP Consumer Group commands (`OffsetCommit` and `OffsetFetch` over TCP data plane).
+- [ ] **V2.9:** Consumer offset monotonic progress enforcement (INV-09).
+- **Gate Status:** **IN PROGRESS — 60% COMPLETE**.
+
+---
+
+### Phase V3: High-Availability Partition Replication (Roadmap)
+**Goal:** DDIA-grounded primary-backup partition replication with In-Sync Replica (ISR) tracking.
+- [ ] **V3.1:** Primary-follower replication protocol (`ReplicaFetch` stream).
+- [ ] **V3.2:** High-watermark commit progression (advancing commit offset only once acknowledged by quorum of ISR).
+- [ ] **V3.3:** Dynamic ISR membership management based on heartbeat and replica lag (`replica_max_lag_ms`).
+- [ ] **V3.4:** Leader epoch tracking and stale-leader fencing on failover.
+- **Gate Status:** **PLANNED (ADR-007)**.
+
+---
+
+### Phase V4: Cluster Metadata & Consensus Control Plane (Roadmap)
+**Goal:** Separate data-plane streaming from control-plane topology and leader election.
+- [ ] **V4.1:** Raft consensus state machine for cluster metadata.
+- [ ] **V4.2:** Topic and partition assignment coordinator.
+- [ ] **V4.3:** Node failure detection (`ALIVE`, `SUSPECTED`, `DEAD` heartbeats).
+- **Gate Status:** **PLANNED (ADR-009)**.
+
+---
+
+### Phase V5: Compaction & Storage Hardening (Roadmap)
+**Goal:** Key-deduplicated log retention and failure recovery under adverse storage conditions.
+- [ ] **V5.1:** Key-based log cleaner (background compaction retaining latest value per key).
+- [ ] **V5.2:** Tombstone marker semantics and GC window.
+- [ ] **V5.3:** Multi-segment compactor rewriting clean segments side-by-side.
+- [ ] **V5.4:** Disk pressure monitor (4-state degradation: `NORMAL`, `LOW_DISK`, `READ_ONLY`, `WRITE_REJECTED`).
+- **Gate Status:** **PLANNED (ADR-008)**.
+
+---
+
+### Phase V6: Observability, Security & Production Polish (Roadmap)
+**Goal:** Enterprise readiness, metrics instrumentation, and secure communications.
+- [ ] **V6.1:** OpenTelemetry tracing integration across request pipeline.
+- [ ] **V6.2:** TLS transport encryption for TCP data plane.
+- [ ] **V6.3:** SASL / SCRAM mutual authentication.
+- **Gate Status:** **PLANNED**.

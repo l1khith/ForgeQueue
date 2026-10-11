@@ -237,6 +237,18 @@ impl Segment {
     pub fn is_full(&self) -> bool {
         self.size_bytes >= self.max_size_bytes
     }
+
+    /// Deletes the underlying log and index files from disk.
+    pub fn delete_files(&self) -> ForgeResult<()> {
+        if self.log_path.exists() {
+            let _ = std::fs::remove_file(&self.log_path);
+        }
+        let index_path = self.log_path.with_extension("idx");
+        if index_path.exists() {
+            let _ = std::fs::remove_file(&index_path);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -295,6 +307,42 @@ mod tests {
         let read = segment.read_from(0, 10)?;
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].payload, Bytes::from_static(b"valid message 1"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_segment_index_auto_rebuild() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let index_file_path = dir.path().join("00000000000000000000.idx");
+
+        // Populate segment with multiple records
+        {
+            let mut segment = Segment::open_or_create(dir.path(), 0, 1024 * 1024)?;
+            for i in 0..5 {
+                let mut rec = Record::new(0, None, Bytes::from(format!("payload-{}", i)));
+                segment.append(&mut rec)?;
+            }
+            segment.flush()?;
+        }
+
+        // Delete the index file completely (simulating index loss or corruption)
+        if index_file_path.exists() {
+            std::fs::remove_file(&index_file_path)?;
+        }
+
+        // Reopen segment: should detect missing index and rebuild entries from log
+        let segment = Segment::open_or_create(dir.path(), 0, 1024 * 1024)?;
+        assert_eq!(segment.next_offset(), 5);
+
+        // Verify lookup by reading records
+        let records = segment.read_from(0, 10)?;
+        assert_eq!(records.len(), 5);
+        assert_eq!(records[0].payload, Bytes::from_static(b"payload-0"));
+        assert_eq!(records[4].payload, Bytes::from_static(b"payload-4"));
+
+        // Verify index file was re-created on disk
+        assert!(index_file_path.exists());
 
         Ok(())
     }
