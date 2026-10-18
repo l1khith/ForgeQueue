@@ -122,6 +122,12 @@ dependencies = [
  "axum",
  "bytes",
  "crc32fast",
+ "forgequeue-broker",
+ "forgequeue-client",
+ "forgequeue-core",
+ "forgequeue-protocol",
+ "forgequeue-server",
+ "forgequeue-storage",
  "http-body-util",
  "memmap2",
  "parking_lot",
@@ -133,6 +139,89 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "forgequeue-broker"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "forgequeue-core",
+ "forgequeue-protocol",
+ "forgequeue-storage",
+ "parking_lot",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "forgequeue-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "forgequeue-core",
+ "forgequeue-protocol",
+ "tokio",
+]
+
+[[package]]
+name = "forgequeue-core"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "crc32fast",
+ "serde",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "forgequeue-protocol"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc32fast",
+ "forgequeue-core",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "forgequeue-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "forgequeue-broker",
+ "forgequeue-client",
+ "forgequeue-core",
+ "forgequeue-protocol",
+ "forgequeue-storage",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "forgequeue-storage"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc32fast",
+ "forgequeue-core",
+ "memmap2",
+ "parking_lot",
+ "serde",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

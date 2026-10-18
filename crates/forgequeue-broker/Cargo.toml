@@ -1,0 +1,15 @@
+[package]
+name = "forgequeue-broker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+forgequeue-core = { path = "../forgequeue-core" }
+forgequeue-protocol = { path = "../forgequeue-protocol" }
+forgequeue-storage = { path = "../forgequeue-storage" }
+bytes = { workspace = true }
+parking_lot = { workspace = true }
+tokio = { workspace = true, features = ["sync", "rt"] }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tempfile = { workspace = true }

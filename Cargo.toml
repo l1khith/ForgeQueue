@@ -1,12 +1,18 @@
-[package]
-name = "forgequeue"
-version = "0.1.0"
-edition = "2024"
-default-run = "forgequeue"
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "crates/forgequeue-core",
+    "crates/forgequeue-protocol",
+    "crates/forgequeue-storage",
+    "crates/forgequeue-broker",
+    "crates/forgequeue-client",
+    "crates/forgequeue-server",
+]
 
-[dependencies]
+[workspace.dependencies]
 axum = "0.8.9"
-tokio = { version = "1.52.3", features = ["full"] }
+tokio = "1.52.3"
 bytes = { version = "1.10", features = ["serde"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
@@ -17,6 +23,33 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 parking_lot = "0.12"
 tempfile = "3.17"
 memmap2 = "0.9"
+
+[package]
+name = "forgequeue"
+version = "0.1.0"
+edition = "2024"
+default-run = "forgequeue"
+
+[dependencies]
+forgequeue-core = { path = "crates/forgequeue-core" }
+forgequeue-protocol = { path = "crates/forgequeue-protocol" }
+forgequeue-storage = { path = "crates/forgequeue-storage" }
+forgequeue-broker = { path = "crates/forgequeue-broker" }
+forgequeue-client = { path = "crates/forgequeue-client" }
+forgequeue-server = { path = "crates/forgequeue-server" }
+
+axum = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+bytes = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+crc32fast = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+parking_lot = { workspace = true }
+tempfile = { workspace = true }
+memmap2 = { workspace = true }
 
 [[bin]]
 name = "forgequeue"

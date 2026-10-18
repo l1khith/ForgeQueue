@@ -1,0 +1,11 @@
+[package]
+name = "forgequeue-protocol"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+forgequeue-core = { path = "../forgequeue-core" }
+bytes = { workspace = true }
+crc32fast = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }

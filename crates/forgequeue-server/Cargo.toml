@@ -1,0 +1,30 @@
+[package]
+name = "forgequeue-server"
+version = "0.1.0"
+edition = "2024"
+default-run = "forgequeue"
+
+[dependencies]
+forgequeue-core = { path = "../forgequeue-core" }
+forgequeue-protocol = { path = "../forgequeue-protocol" }
+forgequeue-storage = { path = "../forgequeue-storage" }
+forgequeue-broker = { path = "../forgequeue-broker" }
+forgequeue-client = { path = "../forgequeue-client" }
+axum = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+bytes = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+parking_lot = { workspace = true }
+tempfile = { workspace = true }
+
+[[bin]]
+name = "forgequeue"
+path = "src/main.rs"
+
+[[bin]]
+name = "forgequeue-bench"
+path = "src/bin/bench.rs"
