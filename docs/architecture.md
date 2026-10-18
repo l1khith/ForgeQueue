@@ -74,3 +74,11 @@ ForgeQueue strictly separates high-throughput message I/O from administrative op
 * **Storage and Retrieval (DDIA Ch. 3)**: Sequential append-only disk logging with sparse indexes reduces random I/O and maximizes disk bandwidth.
 * **Crash Recovery (Database Internals)**: Log tail inspection and verification guarantees atomic recovery without data fabrication.
 * **Idempotence & Fencing (DDIA Ch. 8 & 11)**: Producer IDs, sequence numbers, and epochs provide deduplication at the partition boundary and protect against zombie split-brain writes.
+
+---
+
+## Detailed Design Specifications
+
+For exhaustive technical blueprints, refer to:
+* [**High-Level Design (HLD)**](file:///c:/Users/ailik/funProjects/rustProjects/rust-axum-server/docs/high-level-design.md): System topology, physics budgets for 10+ GB/s, distributed replication, and consensus.
+* [**Low-Level Design (LLD)**](file:///c:/Users/ailik/funProjects/rustProjects/rust-axum-server/docs/low-level-design.md): Detailed crate-by-crate breakdown, structs, method signatures, binary codecs, and invariants across all 6 workspace crates.
