@@ -207,6 +207,25 @@ impl Topic {
         log.read(offset, limit)
     }
 
+    /// Reads up to `max_bytes` of raw zero-copy bytes starting at `offset` from `partition_id`.
+    pub fn read_raw_slice(
+        &self,
+        partition_id: u32,
+        offset: u64,
+        max_bytes: usize,
+    ) -> ForgeResult<Bytes> {
+        if (partition_id as usize) >= self.partitions.len() {
+            return Err(ForgeError::PartitionNotFound {
+                topic: self.name.to_string(),
+                partition: partition_id,
+            });
+        }
+
+        let part_lock = &self.partitions[partition_id as usize];
+        let log = part_lock.read();
+        log.read_raw_slice(offset, max_bytes)
+    }
+
     /// Fetches live topic metadata across all partitions.
     pub fn metadata(&self) -> TopicMetadata {
         let mut partitions_meta = Vec::with_capacity(self.partitions.len());

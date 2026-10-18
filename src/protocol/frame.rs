@@ -23,6 +23,10 @@ pub enum ApiKey {
     ReplicaFetchResponse = 12,
     Metadata = 13,
     MetadataResponse = 14,
+    BatchProduce = 15,
+    BatchProduceResponse = 16,
+    BatchFetch = 17,
+    BatchFetchResponse = 18,
     Unknown = 65535,
 }
 
@@ -43,6 +47,10 @@ impl From<u16> for ApiKey {
             12 => ApiKey::ReplicaFetchResponse,
             13 => ApiKey::Metadata,
             14 => ApiKey::MetadataResponse,
+            15 => ApiKey::BatchProduce,
+            16 => ApiKey::BatchProduceResponse,
+            17 => ApiKey::BatchFetch,
+            18 => ApiKey::BatchFetchResponse,
             _ => ApiKey::Unknown,
         }
     }

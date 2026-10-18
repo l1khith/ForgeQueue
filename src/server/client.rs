@@ -7,6 +7,7 @@ use crate::error::{ForgeError, ForgeResult};
 use crate::protocol::codec::FrameDecoder;
 use crate::protocol::frame::ApiKey;
 use crate::protocol::messages::{
+    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse,
     FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
     OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
     ReplicaFetchRequest, ReplicaFetchResponse,
@@ -88,6 +89,30 @@ impl ForgeClient {
 
         let resp_frame = self.read_frame().await?;
         ReplicaFetchResponse::decode(resp_frame.body)
+    }
+
+    /// Sends a high-throughput BatchProduceRequest and awaits the BatchProduceResponse.
+    pub async fn produce_batch(&mut self, req: BatchProduceRequest) -> ForgeResult<BatchProduceResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::BatchProduce, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        BatchProduceResponse::decode(resp_frame.body)
+    }
+
+    /// Sends a zero-copy BatchFetchRequest and awaits the raw record payload response.
+    pub async fn fetch_batch(&mut self, req: BatchFetchRequest) -> ForgeResult<BatchFetchResponse> {
+        let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
+        let encoded_body = req.encode();
+        let frame = FrameDecoder::encode(ApiKey::BatchFetch, correlation_id, 0, encoded_body);
+
+        self.stream.write_all(&frame).await?;
+
+        let resp_frame = self.read_frame().await?;
+        BatchFetchResponse::decode(resp_frame.body)
     }
 
     async fn read_frame(&mut self) -> ForgeResult<crate::protocol::frame::Frame> {

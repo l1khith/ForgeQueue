@@ -10,6 +10,7 @@ use crate::protocol::codec::FrameDecoder;
 use crate::protocol::errors::ProtocolErrorCode;
 use crate::protocol::frame::{ApiKey, Frame, FrameHeader};
 use crate::protocol::messages::{
+    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse,
     FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
     OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
     ReplicaFetchRequest, ReplicaFetchResponse,
@@ -457,6 +458,189 @@ impl TcpDataServer {
                         magic: frame.header.magic,
                         version: frame.header.version,
                         api_key: ApiKey::ReplicaFetchResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+            },
+
+            ApiKey::BatchProduce => match BatchProduceRequest::decode(frame.body) {
+                Ok(req) => {
+                    let topic_name = req.topic.clone();
+                    let partition = req.partition;
+                    let count = req.records.len() as u32;
+
+                    // Convert batch records to internal payload tuples
+                    let messages: Vec<(Option<bytes::Bytes>, bytes::Bytes)> = req
+                        .records
+                        .into_iter()
+                        .map(|r| (r.key, r.payload))
+                        .collect();
+
+                    match broker.publish_batch(&topic_name, partition, messages).await {
+                        Ok(res) => {
+                            let base_offset = res.offsets.first().copied().unwrap_or(0);
+                            let resp = BatchProduceResponse {
+                                error_code: ProtocolErrorCode::Ok,
+                                topic: topic_name,
+                                partition,
+                                base_offset,
+                                count,
+                                timestamp_ms: std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0),
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::BatchProduceResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                        Err(e) => {
+                            let code = match e {
+                                ForgeError::TopicNotFound(_) => ProtocolErrorCode::UnknownTopic,
+                                ForgeError::PartitionNotFound { .. } => {
+                                    ProtocolErrorCode::UnknownPartition
+                                }
+                                ForgeError::Storage(ref s) if s.contains("DISK_FULL") => {
+                                    ProtocolErrorCode::DiskFull
+                                }
+                                _ => ProtocolErrorCode::InternalError,
+                            };
+                            let resp = BatchProduceResponse {
+                                error_code: code,
+                                topic: topic_name,
+                                partition,
+                                base_offset: 0,
+                                count: 0,
+                                timestamp_ms: 0,
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::BatchProduceResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    let resp = BatchProduceResponse {
+                        error_code: ProtocolErrorCode::InvalidFrame,
+                        topic: String::new(),
+                        partition: 0,
+                        base_offset: 0,
+                        count: 0,
+                        timestamp_ms: 0,
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::BatchProduceResponse,
+                        flags: frame.header.flags,
+                        correlation_id: frame.header.correlation_id,
+                        message_length: 0,
+                    };
+                    Frame {
+                        header,
+                        body: resp.encode(),
+                    }
+                }
+            },
+
+            ApiKey::BatchFetch => match BatchFetchRequest::decode(frame.body) {
+                Ok(req) => {
+                    let topic_name = req.topic.clone();
+                    let partition = req.partition;
+                    match broker
+                        .read_raw_slice(&req.topic, req.partition, req.offset, req.max_bytes as usize)
+                        .await
+                    {
+                        Ok(raw_records) => {
+                            let resp = BatchFetchResponse {
+                                error_code: ProtocolErrorCode::Ok,
+                                topic: topic_name,
+                                partition,
+                                high_watermark: req.offset,
+                                raw_records,
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::BatchFetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                        Err(e) => {
+                            let code = match e {
+                                ForgeError::OffsetOutOfRange { .. } => {
+                                    ProtocolErrorCode::OffsetOutOfRange
+                                }
+                                ForgeError::TopicNotFound(_) => ProtocolErrorCode::UnknownTopic,
+                                ForgeError::PartitionNotFound { .. } => {
+                                    ProtocolErrorCode::UnknownPartition
+                                }
+                                _ => ProtocolErrorCode::InternalError,
+                            };
+                            let resp = BatchFetchResponse {
+                                error_code: code,
+                                topic: topic_name,
+                                partition,
+                                high_watermark: 0,
+                                raw_records: bytes::Bytes::new(),
+                            };
+                            let header = FrameHeader {
+                                magic: frame.header.magic,
+                                version: frame.header.version,
+                                api_key: ApiKey::BatchFetchResponse,
+                                flags: frame.header.flags,
+                                correlation_id: frame.header.correlation_id,
+                                message_length: 0,
+                            };
+                            Frame {
+                                header,
+                                body: resp.encode(),
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    let resp = BatchFetchResponse {
+                        error_code: ProtocolErrorCode::InvalidFrame,
+                        topic: String::new(),
+                        partition: 0,
+                        high_watermark: 0,
+                        raw_records: bytes::Bytes::new(),
+                    };
+                    let header = FrameHeader {
+                        magic: frame.header.magic,
+                        version: frame.header.version,
+                        api_key: ApiKey::BatchFetchResponse,
                         flags: frame.header.flags,
                         correlation_id: frame.header.correlation_id,
                         message_length: 0,

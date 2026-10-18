@@ -14,6 +14,7 @@ pub struct Segment {
     next_offset: u64,
     log_path: PathBuf,
     log_writer: BufWriter<File>,
+    read_file: parking_lot::Mutex<File>,
     index: SegmentIndex,
     size_bytes: u64,
     max_size_bytes: u64,
@@ -43,6 +44,7 @@ impl Segment {
             (base_offset, 0)
         };
 
+        let read_file = OpenOptions::new().read(true).open(&log_path)?;
         let mut log_writer = BufWriter::new(log_file);
         log_writer.seek(SeekFrom::Start(validated_size))?;
 
@@ -51,6 +53,7 @@ impl Segment {
             next_offset,
             log_path,
             log_writer,
+            read_file: parking_lot::Mutex::new(read_file),
             index,
             size_bytes: validated_size,
             max_size_bytes,
@@ -165,9 +168,9 @@ impl Segment {
             None => 0,
         };
 
-        let file = File::open(&self.log_path)?;
-        let mut reader = BufReader::new(file);
-        reader.seek(SeekFrom::Start(start_pos))?;
+        let mut file = self.read_file.lock();
+        file.seek(SeekFrom::Start(start_pos))?;
+        let mut reader = BufReader::new(&mut *file);
 
         let mut records = Vec::with_capacity(max_records.min(512));
         let mut current_pos = start_pos;
@@ -198,6 +201,36 @@ impl Segment {
         }
 
         Ok(records)
+    }
+
+    /// High-throughput zero-copy raw slice read directly from segment for BatchFetch.
+    pub fn read_raw_slice(
+        &self,
+        start_offset: u64,
+        max_bytes: usize,
+    ) -> ForgeResult<Bytes> {
+        if max_bytes == 0 || start_offset >= self.next_offset {
+            return Ok(Bytes::new());
+        }
+
+        let start_pos = match self.index.lookup(start_offset) {
+            Some(entry) => entry.position,
+            None => 0,
+        };
+
+        if start_pos >= self.size_bytes {
+            return Ok(Bytes::new());
+        }
+
+        let available = (self.size_bytes - start_pos) as usize;
+        let to_read = max_bytes.min(available);
+
+        let mut file = self.read_file.lock();
+        file.seek(SeekFrom::Start(start_pos))?;
+        let mut buf = vec![0u8; to_read];
+        file.read_exact(&mut buf)?;
+
+        Ok(Bytes::from(buf))
     }
 
     /// Flushes buffered writes to OS page cache.

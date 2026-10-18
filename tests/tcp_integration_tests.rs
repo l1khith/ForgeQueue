@@ -168,5 +168,44 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
     assert!(replica_res.records.len() >= 2);
     assert_eq!(replica_res.records[0].payload, Bytes::from_static(b"temperature=22.5C"));
 
+    // 11. High-Throughput BatchProduce over TCP
+    let batch_produce_req = forgequeue::protocol::messages::BatchProduceRequest {
+        topic: "telemetry".to_string(),
+        partition: 0,
+        ack_level: AckLevel::Appended,
+        producer_id: 5001,
+        producer_epoch: 1,
+        base_sequence: 100,
+        base_timestamp_ms: 1700000000,
+        records: vec![
+            forgequeue::protocol::messages::BatchRecord {
+                key: Some(Bytes::from_static(b"sensor-1")),
+                payload: Bytes::from_static(b"batch-payload-1"),
+                timestamp_delta_ms: 0,
+            },
+            forgequeue::protocol::messages::BatchRecord {
+                key: Some(Bytes::from_static(b"sensor-2")),
+                payload: Bytes::from_static(b"batch-payload-2"),
+                timestamp_delta_ms: 1,
+            },
+        ],
+    };
+    let batch_produce_res = client.produce_batch(batch_produce_req).await?;
+    assert_eq!(batch_produce_res.error_code, ProtocolErrorCode::Ok);
+    assert_eq!(batch_produce_res.count, 2);
+    assert_eq!(batch_produce_res.partition, 0);
+
+    // 12. Zero-Copy BatchFetch over TCP
+    let batch_fetch_req = forgequeue::protocol::messages::BatchFetchRequest {
+        topic: "telemetry".to_string(),
+        partition: 0,
+        offset: 0,
+        max_bytes: 1024 * 1024,
+    };
+    let batch_fetch_res = client.fetch_batch(batch_fetch_req).await?;
+    assert_eq!(batch_fetch_res.error_code, ProtocolErrorCode::Ok);
+    assert_eq!(batch_fetch_res.partition, 0);
+    assert!(!batch_fetch_res.raw_records.is_empty());
+
     Ok(())
 }

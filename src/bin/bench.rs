@@ -142,6 +142,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   Read Rate:    {:.1} msgs/sec ({:.2} MB/sec)\n", read_throughput, read_mb_sec);
 
     // -------------------------------------------------------------------------
+    // Benchmark 4: Zero-Copy Raw Batch Fetching
+    // -------------------------------------------------------------------------
+    println!(">> Benchmark 4: Zero-Copy Raw Batch Fetching (64KB chunks)...");
+    let start_raw = Instant::now();
+    let mut total_raw_bytes = 0usize;
+    let mut current_raw_offset = 0u64;
+
+    while total_raw_bytes < 50 * 1024 * 1024 {
+        let raw_chunk = broker
+            .read_raw_slice("bench-batch-topic", 0, current_raw_offset, 65536)
+            .await?;
+        if raw_chunk.is_empty() {
+            break;
+        }
+        total_raw_bytes += raw_chunk.len();
+        current_raw_offset += 100;
+    }
+    let raw_elapsed = start_raw.elapsed();
+    let raw_mb_sec = (total_raw_bytes as f64) / (1024.0 * 1024.0) / raw_elapsed.as_secs_f64();
+
+    println!("   Bytes fetched: {} bytes ({:.2} MB)", total_raw_bytes, total_raw_bytes as f64 / (1024.0 * 1024.0));
+    println!("   Total time:    {:.3}s", raw_elapsed.as_secs_f64());
+    println!("   Zero-Copy Rate:{:.2} MB/sec ({:.2} GB/sec)\n", raw_mb_sec, raw_mb_sec / 1024.0);
+
+    // -------------------------------------------------------------------------
     // Summary Table
     // -------------------------------------------------------------------------
     println!(

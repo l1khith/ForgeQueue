@@ -266,6 +266,41 @@ impl PartitionLog {
         Ok(collected)
     }
 
+    /// Reads up to `max_bytes` of raw record payload bytes directly from disk segments without record deserialization.
+    pub fn read_raw_slice(&self, start_offset: u64, max_bytes: usize) -> ForgeResult<Bytes> {
+        if max_bytes == 0 || self.segments.is_empty() {
+            return Ok(Bytes::new());
+        }
+
+        if start_offset < self.earliest_offset() {
+            return Err(ForgeError::OffsetOutOfRange {
+                requested: start_offset,
+                min: self.earliest_offset(),
+                max: self.latest_offset(),
+            });
+        }
+
+        let seg_idx = match self
+            .segments
+            .binary_search_by_key(&start_offset, |s| s.base_offset())
+        {
+            Ok(idx) => idx,
+            Err(idx) => {
+                if idx > 0 {
+                    idx - 1
+                } else {
+                    0
+                }
+            }
+        };
+
+        if seg_idx < self.segments.len() {
+            self.segments[seg_idx].read_raw_slice(start_offset, max_bytes)
+        } else {
+            Ok(Bytes::new())
+        }
+    }
+
     /// Earliest offset available in this partition.
     #[inline]
     pub fn earliest_offset(&self) -> u64 {

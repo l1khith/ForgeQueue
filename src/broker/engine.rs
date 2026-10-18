@@ -300,6 +300,22 @@ impl BrokerEngine {
         .await?
     }
 
+    /// Reads up to `max_bytes` of raw zero-copy bytes from a topic partition.
+    pub async fn read_raw_slice(
+        &self,
+        topic_name: &str,
+        partition: u32,
+        offset: u64,
+        max_bytes: usize,
+    ) -> ForgeResult<Bytes> {
+        let topic = self.get_topic(topic_name)?;
+
+        tokio::task::spawn_blocking(move || {
+            topic.read_raw_slice(partition, offset, max_bytes)
+        })
+        .await?
+    }
+
     /// Commits consumer group offset.
     pub fn commit_offset(
         &self,

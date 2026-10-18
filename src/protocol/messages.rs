@@ -723,6 +723,328 @@ impl ReplicaFetchResponse {
     }
 }
 
+/// Single item within a high-throughput RecordBatch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchRecord {
+    pub key: Option<Bytes>,
+    pub payload: Bytes,
+    pub timestamp_delta_ms: u32,
+}
+
+/// High-throughput batched produce request (thousands of records per single network frame).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchProduceRequest {
+    pub topic: String,
+    pub partition: u32,
+    pub ack_level: AckLevel,
+    pub producer_id: u64,
+    pub producer_epoch: u32,
+    pub base_sequence: u64,
+    pub base_timestamp_ms: u64,
+    pub records: Vec<BatchRecord>,
+}
+
+impl BatchProduceRequest {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut est_len = 2 + topic_bytes.len() + 4 + 1 + 8 + 4 + 8 + 8 + 4;
+        for r in &self.records {
+            est_len += 4 + r.key.as_ref().map_or(0, |k| k.len()) + 4 + r.payload.len() + 4;
+        }
+        let mut buf = BytesMut::with_capacity(est_len);
+
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u8(self.ack_level as u8);
+        buf.put_u64(self.producer_id);
+        buf.put_u32(self.producer_epoch);
+        buf.put_u64(self.base_sequence);
+        buf.put_u64(self.base_timestamp_ms);
+
+        buf.put_u32(self.records.len() as u32);
+        for r in &self.records {
+            match &r.key {
+                Some(k) => {
+                    buf.put_u32(k.len() as u32);
+                    buf.put_slice(k);
+                }
+                None => buf.put_u32(0xFFFF_FFFF),
+            }
+            buf.put_u32(r.payload.len() as u32);
+            buf.put_slice(&r.payload);
+            buf.put_u32(r.timestamp_delta_ms);
+        }
+
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch produce request".to_string(),
+            });
+        }
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 1 + 8 + 4 + 8 + 8 + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch produce header".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+
+        let partition = src.get_u32();
+        let ack_level = AckLevel::from(src.get_u8());
+        let producer_id = src.get_u64();
+        let producer_epoch = src.get_u32();
+        let base_sequence = src.get_u64();
+        let base_timestamp_ms = src.get_u64();
+
+        let count = src.get_u32() as usize;
+        let mut records = Vec::with_capacity(count);
+
+        for _ in 0..count {
+            if src.remaining() < 4 {
+                return Err(ForgeError::Protocol {
+                    code: ProtocolErrorCode::InvalidFrame,
+                    message: "Truncated batch record key length".to_string(),
+                });
+            }
+            let key_len_raw = src.get_u32();
+            let key = if key_len_raw == 0xFFFF_FFFF {
+                None
+            } else {
+                let k_len = key_len_raw as usize;
+                if src.remaining() < k_len {
+                    return Err(ForgeError::Protocol {
+                        code: ProtocolErrorCode::InvalidFrame,
+                        message: "Truncated batch record key".to_string(),
+                    });
+                }
+                Some(src.split_to(k_len))
+            };
+
+            if src.remaining() < 4 {
+                return Err(ForgeError::Protocol {
+                    code: ProtocolErrorCode::InvalidFrame,
+                    message: "Truncated batch record payload length".to_string(),
+                });
+            }
+            let payload_len = src.get_u32() as usize;
+            if src.remaining() < payload_len + 4 {
+                return Err(ForgeError::Protocol {
+                    code: ProtocolErrorCode::InvalidFrame,
+                    message: "Truncated batch record payload/timestamp".to_string(),
+                });
+            }
+            let payload = src.split_to(payload_len);
+            let timestamp_delta_ms = src.get_u32();
+
+            records.push(BatchRecord {
+                key,
+                payload,
+                timestamp_delta_ms,
+            });
+        }
+
+        Ok(Self {
+            topic,
+            partition,
+            ack_level,
+            producer_id,
+            producer_epoch,
+            base_sequence,
+            base_timestamp_ms,
+            records,
+        })
+    }
+}
+
+/// Response returned from a BatchProduce request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchProduceResponse {
+    pub error_code: ProtocolErrorCode,
+    pub topic: String,
+    pub partition: u32,
+    pub base_offset: u64,
+    pub count: u32,
+    pub timestamp_ms: u64,
+}
+
+impl BatchProduceResponse {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + 2 + topic_bytes.len() + 4 + 8 + 4 + 8);
+        buf.put_u16(self.error_code as u16);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.base_offset);
+        buf.put_u32(self.count);
+        buf.put_u64(self.timestamp_ms);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch produce response".to_string(),
+            });
+        }
+        let error_code = ProtocolErrorCode::from_u16(src.get_u16());
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 + 4 + 8 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch produce response body".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+        let partition = src.get_u32();
+        let base_offset = src.get_u64();
+        let count = src.get_u32();
+        let timestamp_ms = src.get_u64();
+
+        Ok(Self {
+            error_code,
+            topic,
+            partition,
+            base_offset,
+            count,
+            timestamp_ms,
+        })
+    }
+}
+
+/// Request to fetch raw record bytes starting from an offset with zero-copy transmission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchFetchRequest {
+    pub topic: String,
+    pub partition: u32,
+    pub offset: u64,
+    pub max_bytes: u32,
+}
+
+impl BatchFetchRequest {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + topic_bytes.len() + 4 + 8 + 4);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.offset);
+        buf.put_u32(self.max_bytes);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch fetch request".to_string(),
+            });
+        }
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch fetch body".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+        let partition = src.get_u32();
+        let offset = src.get_u64();
+        let max_bytes = src.get_u32();
+
+        Ok(Self {
+            topic,
+            partition,
+            offset,
+            max_bytes,
+        })
+    }
+}
+
+/// Response returned from a BatchFetch containing raw zero-copy record payload bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchFetchResponse {
+    pub error_code: ProtocolErrorCode,
+    pub topic: String,
+    pub partition: u32,
+    pub high_watermark: u64,
+    pub raw_records: Bytes,
+}
+
+impl BatchFetchResponse {
+    pub fn encode(&self) -> Bytes {
+        let topic_bytes = self.topic.as_bytes();
+        let mut buf = BytesMut::with_capacity(2 + 2 + topic_bytes.len() + 4 + 8 + 4 + self.raw_records.len());
+        buf.put_u16(self.error_code as u16);
+        buf.put_u16(topic_bytes.len() as u16);
+        buf.put_slice(topic_bytes);
+        buf.put_u32(self.partition);
+        buf.put_u64(self.high_watermark);
+        buf.put_u32(self.raw_records.len() as u32);
+        buf.put_slice(&self.raw_records);
+        buf.freeze()
+    }
+
+    pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
+        if src.remaining() < 2 + 2 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch fetch response".to_string(),
+            });
+        }
+        let error_code = ProtocolErrorCode::from_u16(src.get_u16());
+        let topic_len = src.get_u16() as usize;
+        if src.remaining() < topic_len + 4 + 8 + 4 {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated batch fetch response header".to_string(),
+            });
+        }
+        let topic_bytes = src.split_to(topic_len);
+        let topic = String::from_utf8(topic_bytes.to_vec()).map_err(|e| ForgeError::Protocol {
+            code: ProtocolErrorCode::InvalidFrame,
+            message: e.to_string(),
+        })?;
+        let partition = src.get_u32();
+        let high_watermark = src.get_u64();
+        let raw_len = src.get_u32() as usize;
+        if src.remaining() < raw_len {
+            return Err(ForgeError::Protocol {
+                code: ProtocolErrorCode::InvalidFrame,
+                message: "Truncated raw records in batch fetch response".to_string(),
+            });
+        }
+        let raw_records = src.split_to(raw_len);
+
+        Ok(Self {
+            error_code,
+            topic,
+            partition,
+            high_watermark,
+            raw_records,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -888,5 +1210,64 @@ mod tests {
         assert_eq!(decoded_resp.topic, "page_views");
         assert_eq!(decoded_resp.partition, 3);
         assert_eq!(decoded_resp.offset, Some(49201));
+    }
+
+    #[test]
+    fn test_batch_produce_and_fetch_roundtrip() {
+        let req = BatchProduceRequest {
+            topic: "events".to_string(),
+            partition: 1,
+            ack_level: AckLevel::Appended,
+            producer_id: 888,
+            producer_epoch: 2,
+            base_sequence: 1000,
+            base_timestamp_ms: 1700000000,
+            records: vec![
+                BatchRecord {
+                    key: Some(Bytes::from_static(b"k1")),
+                    payload: Bytes::from_static(b"v1"),
+                    timestamp_delta_ms: 0,
+                },
+                BatchRecord {
+                    key: None,
+                    payload: Bytes::from_static(b"v2"),
+                    timestamp_delta_ms: 5,
+                },
+            ],
+        };
+
+        let encoded = req.encode();
+        let decoded = BatchProduceRequest::decode(encoded).expect("batch produce decode");
+        assert_eq!(decoded.topic, "events");
+        assert_eq!(decoded.partition, 1);
+        assert_eq!(decoded.records.len(), 2);
+        assert_eq!(decoded.records[0].key, Some(Bytes::from_static(b"k1")));
+        assert_eq!(decoded.records[0].payload, Bytes::from_static(b"v1"));
+        assert_eq!(decoded.records[1].key, None);
+        assert_eq!(decoded.records[1].payload, Bytes::from_static(b"v2"));
+
+        let fetch_req = BatchFetchRequest {
+            topic: "events".to_string(),
+            partition: 1,
+            offset: 0,
+            max_bytes: 65536,
+        };
+        let encoded_fetch = fetch_req.encode();
+        let decoded_fetch = BatchFetchRequest::decode(encoded_fetch).expect("batch fetch decode");
+        assert_eq!(decoded_fetch.topic, "events");
+        assert_eq!(decoded_fetch.partition, 1);
+        assert_eq!(decoded_fetch.max_bytes, 65536);
+
+        let fetch_resp = BatchFetchResponse {
+            error_code: ProtocolErrorCode::Ok,
+            topic: "events".to_string(),
+            partition: 1,
+            high_watermark: 200,
+            raw_records: Bytes::from_static(b"raw-unparsed-stream-bytes"),
+        };
+        let encoded_resp = fetch_resp.encode();
+        let decoded_resp = BatchFetchResponse::decode(encoded_resp).expect("batch fetch resp decode");
+        assert_eq!(decoded_resp.raw_records, Bytes::from_static(b"raw-unparsed-stream-bytes"));
+        assert_eq!(decoded_resp.high_watermark, 200);
     }
 }
