@@ -121,7 +121,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bytes",
- "crc32fast",
  "forgequeue-broker",
  "forgequeue-client",
  "forgequeue-core",
@@ -129,16 +128,10 @@ dependencies = [
  "forgequeue-server",
  "forgequeue-storage",
  "http-body-util",
- "memmap2",
- "parking_lot",
- "serde",
  "serde_json",
  "tempfile",
- "thiserror",
  "tokio",
  "tower",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

@@ -4,12 +4,13 @@ use bytes::Bytes;
 use tempfile::tempdir;
 
 use forgequeue::broker::engine::BrokerEngine;
-use forgequeue::protocol::errors::ProtocolErrorCode;
+use forgequeue::core::ProtocolErrorCode;
 use forgequeue::protocol::messages::{
     AckLevel, FetchRequest, OffsetCommitRequest, OffsetFetchRequest, ProduceRequest,
     ReplicaFetchRequest,
 };
-use forgequeue::server::{ForgeClient, TcpDataServer};
+use forgequeue::client::ForgeClient;
+use forgequeue::server::TcpDataServer;
 
 #[tokio::test]
 async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Error>> {
