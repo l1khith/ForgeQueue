@@ -1,0 +1,87 @@
+# Kubernetes/Podman Pod specification for ForgeQueue stack
+# Run directly via: podman play kube deploy/podman/forgequeue-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: forgequeue-pod
+  labels:
+    app.kubernetes.io/name: forgequeue
+    app.kubernetes.io/part-of: forgequeue-cluster
+spec:
+  containers:
+    - name: forgequeue-broker
+      image: localhost/forgequeue:latest
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: FORGEQUEUE_HOST
+          value: "0.0.0.0"
+        - name: FORGEQUEUE_PORT
+          value: "3000"
+        - name: FORGEQUEUE_TCP_PORT
+          value: "9092"
+        - name: FORGEQUEUE_DATA_DIR
+          value: "/var/data/forgequeue"
+        - name: FORGEQUEUE_DEFAULT_PARTITIONS
+          value: "4"
+        - name: RUST_LOG
+          value: "info,forgequeue=info"
+      volumeMounts:
+        - name: forgequeue-data
+          mountPath: /var/data/forgequeue
+      resources:
+        limits:
+          cpu: "4000m"
+          memory: "8Gi"
+        requests:
+          cpu: "1000m"
+          memory: "2Gi"
+
+    - name: forgequeue-prometheus
+      image: docker.io/prom/prometheus:v2.51.0
+      args:
+        - "--config.file=/etc/prometheus/prometheus.yml"
+        - "--storage.tsdb.path=/prometheus"
+      volumeMounts:
+        - name: prometheus-config
+          mountPath: /etc/prometheus/prometheus.yml
+          readOnly: true
+        - name: prometheus-data
+          mountPath: /prometheus
+
+    - name: forgequeue-grafana
+      image: docker.io/grafana/grafana:10.4.0
+      env:
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          value: "admin"
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: "false"
+      volumeMounts:
+        - name: grafana-data
+          mountPath: /var/lib/grafana
+
+  volumes:
+    - name: forgequeue-data
+      emptyDir: {}
+    - name: prometheus-config
+      hostPath:
+        path: ./deploy/prometheus/prometheus.yml
+        type: File
+    - name: prometheus-data
+      emptyDir: {}
+    - name: grafana-data
+      emptyDir: {}
+
+  # Podman maps pod ports to host interface
+  ports:
+    - containerPort: 3000
+      hostPort: 3000
+      protocol: TCP
+    - containerPort: 9092
+      hostPort: 9092
+      protocol: TCP
+    - containerPort: 9090
+      hostPort: 9090
+      protocol: TCP
+    - containerPort: 3001
+      hostPort: 3001
+      protocol: TCP

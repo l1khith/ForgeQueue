@@ -1,32 +1,32 @@
-# Dockerfile for ForgeQueue Enterprise Broker Daemon
-# Multi-stage build for minimal image footprint and hardened attack surface
+# Containerfile for ForgeQueue Enterprise Broker Daemon
+# Multi-stage OCI build optimized for rootless Podman execution and minimal attack surface
 
 # Stage 1: Build binary using official Rust toolchain
-FROM rust:1.85-slim-bookworm AS builder
+FROM docker.io/library/rust:1.85-slim-bookworm AS builder
 
 WORKDIR /usr/src/forgequeue
 
-# Copy manifests for layer caching
+# Copy manifests and source trees
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY src/ src/
 COPY tests/ tests/
 
-# Compile production release binary
+# Compile production release binary with optimizations
 RUN cargo build --release -p forgequeue-server
 
-# Stage 2: Minimal Distroless / Debian runtime
-FROM debian:bookworm-slim
+# Stage 2: Minimal rootless runtime image
+FROM docker.io/library/debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Create unprivileged service user
+# Create unprivileged service user (UID 10001) for rootless execution
 RUN useradd -m -u 10001 -U -s /bin/sh forgequeue
 
-# Create persistent storage directories
+# Create persistent storage directories with appropriate permissions
 RUN mkdir -p /var/data/forgequeue && chown -R forgequeue:forgequeue /var/data/forgequeue
 
 # Copy compiled binaries from builder stage
@@ -43,7 +43,7 @@ ENV FORGEQUEUE_HOST=0.0.0.0
 ENV FORGEQUEUE_PORT=3000
 ENV FORGEQUEUE_TCP_PORT=9092
 ENV FORGEQUEUE_DATA_DIR=/var/data/forgequeue
-ENV FORGEQUEUE_DEFAULT_PARTITIONS=3
+ENV FORGEQUEUE_DEFAULT_PARTITIONS=4
 ENV RUST_LOG=info,forgequeue=info
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \

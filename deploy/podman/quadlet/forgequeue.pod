@@ -1,0 +1,13 @@
+[Unit]
+Description=ForgeQueue Podman Pod
+Documentation=https://github.com/l1khith/ForgeQueue
+
+[Pod]
+PodName=forgequeue
+PublishPort=3000:3000
+PublishPort=9092:9092
+PublishPort=9090:9090
+PublishPort=3001:3000
+
+[Install]
+WantedBy=default.target

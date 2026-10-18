@@ -4,7 +4,7 @@ services:
   forgequeue:
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile
+      dockerfile: deploy/podman/Containerfile
     container_name: forgequeue-broker
     restart: unless-stopped
     ports:
@@ -18,7 +18,7 @@ services:
       - FORGEQUEUE_DEFAULT_PARTITIONS=4
       - RUST_LOG=info,forgequeue=info
     volumes:
-      - forgequeue-data:/var/data/forgequeue
+      - forgequeue-data:/var/data/forgequeue:Z
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/health"]
       interval: 10s
@@ -28,13 +28,13 @@ services:
       - forgequeue-net
 
   prometheus:
-    image: prom/prometheus:v2.51.0
+    image: docker.io/prom/prometheus:v2.51.0
     container_name: forgequeue-prometheus
     restart: unless-stopped
     ports:
       - "9090:9090"
     volumes:
-      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
@@ -42,7 +42,7 @@ services:
       - forgequeue-net
 
   grafana:
-    image: grafana/grafana:10.4.0
+    image: docker.io/grafana/grafana:10.4.0
     container_name: forgequeue-grafana
     restart: unless-stopped
     ports:
@@ -51,7 +51,7 @@ services:
       - GF_SECURITY_ADMIN_PASSWORD=admin
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
-      - grafana-data:/var/lib/grafana
+      - grafana-data:/var/lib/grafana:Z
     depends_on:
       - prometheus
     networks:

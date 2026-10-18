@@ -1,0 +1,15 @@
+[Unit]
+Description=ForgeQueue Prometheus Scraper
+PartOf=forgequeue.pod
+After=forgequeue.pod
+
+[Container]
+ContainerName=forgequeue-prometheus
+Pod=forgequeue.pod
+Image=docker.io/prom/prometheus:v2.51.0
+Volume=%h/ForgeQueue/deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+Volume=forgequeue-prom-data:/prometheus:Z
+Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+
+[Install]
+WantedBy=default.target

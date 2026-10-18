@@ -20,19 +20,50 @@ FORGEQUEUE_DATA_DIR=/var/data/forgequeue \
 ./target/release/forgequeue
 ```
 
-### 1.2 Docker Compose Stack (Broker + Prometheus + Grafana)
+### 1.2 Podman Rootless Deployment (Recommended)
+
+ForgeQueue natively supports rootless Podman execution with unprivileged containers (UID 10001):
+
+#### Approach A: Podman Compose (Broker + Prometheus + Grafana)
 ```bash
-cd deploy/compose
-docker compose up -d
+cd deploy/podman
+podman compose up -d
 
 # Check cluster logs
-docker compose logs -f forgequeue
+podman compose logs -f forgequeue
 
-# Verify service ports
+# Verify service ports:
 # - ForgeQueue Web Console & Health: http://localhost:3000
 # - ForgeQueue TCP Data Plane: tcp://localhost:9092
 # - Prometheus Metrics: http://localhost:9090
 # - Grafana Dashboards: http://localhost:3001 (User: admin, Pass: admin)
+```
+
+#### Approach B: Podman Kube Play (Kubernetes Pod Specification)
+```bash
+# Build local rootless container
+podman build -t localhost/forgequeue:latest -f deploy/podman/Containerfile .
+
+# Launch unified localhost Pod (ForgeQueue + Prometheus + Grafana)
+podman play kube deploy/podman/forgequeue-pod.yaml
+
+# To tear down
+podman play kube --down deploy/podman/forgequeue-pod.yaml
+```
+
+#### Approach C: Production Podman Quadlet (systemd)
+```bash
+# Copy Quadlet unit files to user systemd directory
+mkdir -p ~/.config/containers/systemd/
+cp deploy/podman/quadlet/* ~/.config/containers/systemd/
+
+# Reload systemd generator and start Podman pod
+systemctl --user daemon-reload
+systemctl --user start forgequeue.pod
+
+# View status and journal logs
+systemctl --user status forgequeue.pod
+journalctl --user -u forgequeue-broker -f
 ```
 
 ---

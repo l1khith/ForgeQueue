@@ -1,0 +1,15 @@
+[Unit]
+Description=ForgeQueue Grafana Operational Dashboards
+PartOf=forgequeue.pod
+After=forgequeue.pod
+
+[Container]
+ContainerName=forgequeue-grafana
+Pod=forgequeue.pod
+Image=docker.io/grafana/grafana:10.4.0
+Environment=GF_SECURITY_ADMIN_PASSWORD=admin
+Environment=GF_USERS_ALLOW_SIGN_UP=false
+Volume=forgequeue-grafana-data:/var/lib/grafana:Z
+
+[Install]
+WantedBy=default.target

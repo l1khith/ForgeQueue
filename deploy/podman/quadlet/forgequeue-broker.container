@@ -1,0 +1,23 @@
+[Unit]
+Description=ForgeQueue Event Streaming Broker Daemon
+PartOf=forgequeue.pod
+After=forgequeue.pod
+
+[Container]
+ContainerName=forgequeue-broker
+Pod=forgequeue.pod
+Image=localhost/forgequeue:latest
+Environment=FORGEQUEUE_HOST=0.0.0.0
+Environment=FORGEQUEUE_PORT=3000
+Environment=FORGEQUEUE_TCP_PORT=9092
+Environment=FORGEQUEUE_DATA_DIR=/var/data/forgequeue
+Environment=FORGEQUEUE_DEFAULT_PARTITIONS=4
+Environment=RUST_LOG=info,forgequeue=info
+Volume=forgequeue-data:/var/data/forgequeue:Z
+HealthCmd=curl -f http://127.0.0.1:3000/health || exit 1
+HealthInterval=10s
+HealthTimeout=3s
+HealthRetries=3
+
+[Install]
+WantedBy=default.target
