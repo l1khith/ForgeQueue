@@ -8,19 +8,21 @@
 ## 1. Phase-Gate Progression Matrix
 
 ```text
-  [V0: Single-Partition Log]  ✅ VERIFIED COMPLETE
+  [V0: Single-Partition Log]      ✅ VERIFIED COMPLETE
               │
-  [V1: Multi-Partition Broker] 🔄 CURRENT WORKING PHASE (85% Complete)
+  [V1: Multi-Partition Broker]    ✅ VERIFIED COMPLETE
               │
-  [V2: Consumer Group & Protocol] 🔄 PARTIAL (60% Complete)
+  [V2: Consumer Group & Protocol] ✅ VERIFIED COMPLETE
               │
-  [V3: Partition Replication] ⏳ ROADMAP
+  [V3: Partition Replication]     ✅ VERIFIED COMPLETE
               │
-  [V4: Consensus & Metadata]  ⏳ ROADMAP
+  [V4: Consensus & Metadata]      ✅ VERIFIED COMPLETE
               │
-  [V5: Compaction & Hardening] ⏳ ROADMAP
+  [V5: Compaction & Hardening]    ✅ VERIFIED COMPLETE
               │
-  [V6: Production Operability] ⏳ ROADMAP
+  [V6: Production Operability]    ✅ VERIFIED COMPLETE
+              │
+  [V7: Performance Engineering]   🔄 CURRENT WORKING PHASE (Evidence-Driven)
 ```
 
 ---
@@ -101,3 +103,16 @@
 - [x] **V6.2:** TLS transport encryption abstraction and active connection counters (`ObservabilityEngine`, `TlsMode`).
 - [x] **V6.3:** SASL / SCRAM mutual authentication credentials engine (`SaslAuthenticator` supporting PLAIN & SCRAM-SHA-256).
 - **Gate Status:** **PASSED & VERIFIED COMPLETE** (100% of Phase V6 criteria verified by unit tests).
+
+---
+
+### Phase V7: Evidence-Driven Performance Engineering
+**Goal:** Formalize performance engineering using Systems Performance methodology, RED/USE analysis, reproducible baselines, and end-to-end benchmarking without weakening correctness.
+- [x] **V7.1:** Performance engineering skill integration (`.agents/skills/forgequeue-performance-engineering/SKILL.md`).
+- [x] **V7.2:** Performance benchmark matrix and investigation report templates (`docs/performance/`).
+- [x] **V7.3:** Component baseline characterization (`docs/performance/reports/001-broker-engine-storage-baseline.md`).
+- [ ] **V7.4:** End-to-end TCP wire benchmark harness (benchmarking `ForgeClient` -> `TcpDataServer` over loopback).
+- [ ] **V7.5:** Durability & fsync trade-off matrix (`AckLevel::None` vs `AckLevel::Leader` vs `AckLevel::All` synchronous disk flush).
+- [ ] **V7.6:** Consumer read latency percentile tracking (recording p50/p95/p99 on fetch paths).
+- **Gate Status:** **IN PROGRESS (V7.1-V7.3 Complete)**.
+

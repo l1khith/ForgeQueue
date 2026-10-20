@@ -4,6 +4,7 @@
 # Broker storage
 /data
 
-# Zed
+# IDE
+.idea/
 .zed/
 .zed-settings.json

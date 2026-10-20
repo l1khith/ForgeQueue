@@ -27,9 +27,11 @@
 
 ---
 
-## ⚡ Performance Highlights
+## ⚡ Performance Highlights & Engineering
 
-Tested with `cargo run --release --bin forgequeue-bench`:
+Performance investigations and optimizations follow the evidence-driven [ForgeQueue Performance Engineering Skill](.agents/skills/forgequeue-performance-engineering/SKILL.md). See [`docs/performance/performance-benchmark-matrix.md`](docs/performance/performance-benchmark-matrix.md) and [`docs/benchmarking.md`](docs/benchmarking.md) for methodology.
+
+Tested with `cargo run -p forgequeue-server --bin forgequeue-bench --release`:
 
 ```text
 +----------------------------------------------------------------------+
@@ -48,15 +50,17 @@ Tested with `cargo run --release --bin forgequeue-bench`:
 +--------------------------+--------------------+----------------------+
 ```
 
-* **Batched Ingestion**: Over **1.45 Million msgs/sec** with sustained write speeds of **217 MB/sec**.
+* **Batched Ingestion**: Over **1.45 Million msgs/sec** with sustained write speeds of **217 MB/sec** (in-memory write-back buffer).
 * **p50 Latency**: **25 microseconds** for single sequential fsync appends; **0.48 microseconds/message** for batching.
-* **Consumer Sequential Reads**: Over **1.41 Million msgs/sec** directly parsed from disk segments.
+* **Consumer Sequential Reads**: Over **1.41 Million msgs/sec** directly parsed from disk segments; **2.74 GB/sec** zero-copy raw slice streaming.
 
 ---
 
-## 🏗 Architecture & Internal Design
+## 🏗 Architecture & Workspace Layout
 
-### 1. Storage Engine (`src/storage/`)
+The repository is structured as a high-performance multi-crate Cargo workspace under `crates/`:
+
+### 1. Storage Engine (`crates/forgequeue-storage/`)
 
 * **Binary Frame Layout**:
   ```text
@@ -78,7 +82,7 @@ Tested with `cargo run --release --bin forgequeue-bench`:
 * **Crash Recovery & Checkpointing**:
   On startup, segments scan valid records up to EOF, verify IEEE CRC32 checksums, and rebuild or recover index pointers automatically.
 
-### 2. Broker Core (`src/broker/`)
+### 2. Broker Core (`crates/forgequeue-broker/`)
 
 * **Sharded Partition Concurrency**:
   Each topic partitions state into independent `RwLock<PartitionLog>` instances. Writing to partition 0 never contends with partition 1.
@@ -87,7 +91,7 @@ Tested with `cargo run --release --bin forgequeue-bench`:
 * **Consumer Groups**:
   Durable offset checkpoint log (`consumer_offsets/offsets.log`) with atomic in-memory index. Supports explicit commit and auto-advancing consumer group poll.
 
-### 3. Axum API (`src/api/`)
+### 3. Server, TCP Data Plane & HTTP API (`crates/forgequeue-server/`)
 
 * `POST /api/v1/topics` — Create new topic with configurable partition count
 * `GET /api/v1/topics` — List topic metadata and offset watermarks
