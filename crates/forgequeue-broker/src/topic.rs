@@ -166,11 +166,12 @@ impl Topic {
         )
     }
 
-    /// Appends a batch of messages to a specific partition.
-    pub fn append_batch(
+    /// Appends a batch of messages to a specific partition with explicit AckLevel.
+    pub fn append_batch_with_ack(
         &self,
         partition_id: u32,
         messages: Vec<(Option<Bytes>, Bytes)>,
+        ack_level: forgequeue_protocol::messages::AckLevel,
     ) -> ForgeResult<Vec<u64>> {
         if (partition_id as usize) >= self.partitions.len() {
             return Err(ForgeError::PartitionNotFound {
@@ -182,10 +183,23 @@ impl Topic {
         let part_lock = &self.partitions[partition_id as usize];
         let offsets = {
             let mut log = part_lock.write();
-            log.append_batch(messages)?
+            log.append_batch_with_ack(messages, ack_level)?
         };
 
         Ok(offsets)
+    }
+
+    /// Appends a batch of messages to a specific partition with default page-cache flush.
+    pub fn append_batch(
+        &self,
+        partition_id: u32,
+        messages: Vec<(Option<Bytes>, Bytes)>,
+    ) -> ForgeResult<Vec<u64>> {
+        self.append_batch_with_ack(
+            partition_id,
+            messages,
+            forgequeue_protocol::messages::AckLevel::Appended,
+        )
     }
 
     /// Reads up to `limit` records starting at `offset` from `partition_id`.

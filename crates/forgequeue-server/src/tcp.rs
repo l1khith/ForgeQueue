@@ -482,7 +482,10 @@ impl TcpDataServer {
                         .map(|r| (r.key, r.payload))
                         .collect();
 
-                    match broker.publish_batch(&topic_name, partition, messages).await {
+                    match broker
+                        .publish_batch_with_ack(&topic_name, partition, messages, req.ack_level)
+                        .await
+                    {
                         Ok(res) => {
                             let base_offset = res.offsets.first().copied().unwrap_or(0);
                             let resp = BatchProduceResponse {

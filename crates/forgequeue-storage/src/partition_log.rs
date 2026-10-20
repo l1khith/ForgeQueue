@@ -153,10 +153,11 @@ impl PartitionLog {
         self.append_idempotent(key, payload, 0, 0, 0, AckLevel::Appended)
     }
 
-    /// Appends a batch of records with a single flush at the end for maximum throughput.
-    pub fn append_batch(
+    /// Appends a batch of records with configurable ACK and durability flush semantics.
+    pub fn append_batch_with_ack(
         &mut self,
         items: Vec<(Option<Bytes>, Bytes)>,
+        ack_level: AckLevel,
     ) -> ForgeResult<Vec<u64>> {
         if items.is_empty() {
             return Ok(Vec::new());
@@ -181,12 +182,28 @@ impl PartitionLog {
             assigned_offsets.push(offset);
         }
 
-        // Flush active segment once at batch conclusion
+        // Apply requested durability flush once at batch conclusion
         if let Some(active_seg) = self.segments.last_mut() {
-            active_seg.flush()?;
+            match ack_level {
+                AckLevel::None => {}
+                AckLevel::Appended => {
+                    active_seg.flush()?;
+                }
+                AckLevel::Flushed | AckLevel::Replicated => {
+                    active_seg.sync_all()?;
+                }
+            }
         }
 
         Ok(assigned_offsets)
+    }
+
+    /// Appends a batch of records with default AckLevel::Appended flush at the end.
+    pub fn append_batch(
+        &mut self,
+        items: Vec<(Option<Bytes>, Bytes)>,
+    ) -> ForgeResult<Vec<u64>> {
+        self.append_batch_with_ack(items, AckLevel::Appended)
     }
 
     /// Checks if active segment is full and rotates to a new segment if necessary.

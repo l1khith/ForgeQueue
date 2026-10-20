@@ -254,12 +254,13 @@ impl BrokerEngine {
         .await
     }
 
-    /// Publishes a batch of messages to a specific partition.
-    pub async fn publish_batch(
+    /// Publishes a batch of messages to a specific partition with explicit AckLevel.
+    pub async fn publish_batch_with_ack(
         &self,
         topic_name: &str,
         partition: u32,
         messages: Vec<(Option<Bytes>, Bytes)>,
+        ack_level: forgequeue_protocol::messages::AckLevel,
     ) -> ForgeResult<BatchPublishResult> {
         let _permit = match self.backpressure_semaphore.acquire().await {
             Ok(permit) => permit,
@@ -273,7 +274,7 @@ impl BrokerEngine {
         let topic = self.get_topic(topic_name)?;
 
         let offsets = tokio::task::spawn_blocking(move || {
-            topic.append_batch(partition, messages)
+            topic.append_batch_with_ack(partition, messages, ack_level)
         })
         .await??;
 
@@ -282,6 +283,22 @@ impl BrokerEngine {
             partition,
             offsets,
         })
+    }
+
+    /// Publishes a batch of messages to a specific partition with default page-cache flush.
+    pub async fn publish_batch(
+        &self,
+        topic_name: &str,
+        partition: u32,
+        messages: Vec<(Option<Bytes>, Bytes)>,
+    ) -> ForgeResult<BatchPublishResult> {
+        self.publish_batch_with_ack(
+            topic_name,
+            partition,
+            messages,
+            forgequeue_protocol::messages::AckLevel::Appended,
+        )
+        .await
     }
 
     /// Reads up to `limit` records starting at `offset` from a topic partition.
