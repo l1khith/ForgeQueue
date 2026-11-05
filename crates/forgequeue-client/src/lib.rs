@@ -7,10 +7,10 @@ use forgequeue_core::{ForgeError, ForgeResult};
 use forgequeue_protocol::codec::FrameDecoder;
 use forgequeue_protocol::frame::ApiKey;
 use forgequeue_protocol::messages::{
-    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse,
-    FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
-    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
-    ReplicaFetchRequest, ReplicaFetchResponse,
+    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse, FetchRequest,
+    FetchResponse, OffsetCommitRequest, OffsetCommitResponse, OffsetFetchRequest,
+    OffsetFetchResponse, ProduceRequest, ProduceResponse, ReplicaFetchRequest,
+    ReplicaFetchResponse,
 };
 
 /// High-performance asynchronous binary client for ForgeQueue TCP data plane.
@@ -56,7 +56,10 @@ impl ForgeClient {
     }
 
     /// Sends an OffsetCommitRequest and awaits the parsed OffsetCommitResponse.
-    pub async fn commit_offset(&mut self, req: OffsetCommitRequest) -> ForgeResult<OffsetCommitResponse> {
+    pub async fn commit_offset(
+        &mut self,
+        req: OffsetCommitRequest,
+    ) -> ForgeResult<OffsetCommitResponse> {
         let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
         let encoded_body = req.encode();
         let frame = FrameDecoder::encode(ApiKey::OffsetCommit, correlation_id, 0, encoded_body);
@@ -68,7 +71,10 @@ impl ForgeClient {
     }
 
     /// Sends an OffsetFetchRequest and awaits the parsed OffsetFetchResponse.
-    pub async fn fetch_offset(&mut self, req: OffsetFetchRequest) -> ForgeResult<OffsetFetchResponse> {
+    pub async fn fetch_offset(
+        &mut self,
+        req: OffsetFetchRequest,
+    ) -> ForgeResult<OffsetFetchResponse> {
         let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
         let encoded_body = req.encode();
         let frame = FrameDecoder::encode(ApiKey::OffsetFetch, correlation_id, 0, encoded_body);
@@ -80,7 +86,10 @@ impl ForgeClient {
     }
 
     /// Sends a ReplicaFetchRequest and awaits the parsed ReplicaFetchResponse (V3 Replication Stream).
-    pub async fn replica_fetch(&mut self, req: ReplicaFetchRequest) -> ForgeResult<ReplicaFetchResponse> {
+    pub async fn replica_fetch(
+        &mut self,
+        req: ReplicaFetchRequest,
+    ) -> ForgeResult<ReplicaFetchResponse> {
         let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
         let encoded_body = req.encode();
         let frame = FrameDecoder::encode(ApiKey::ReplicaFetch, correlation_id, 0, encoded_body);
@@ -92,7 +101,10 @@ impl ForgeClient {
     }
 
     /// Sends a high-throughput BatchProduceRequest and awaits the BatchProduceResponse.
-    pub async fn produce_batch(&mut self, req: BatchProduceRequest) -> ForgeResult<BatchProduceResponse> {
+    pub async fn produce_batch(
+        &mut self,
+        req: BatchProduceRequest,
+    ) -> ForgeResult<BatchProduceResponse> {
         let correlation_id = self.correlation_seq.fetch_add(1, Ordering::Relaxed);
         let encoded_body = req.encode();
         let frame = FrameDecoder::encode(ApiKey::BatchProduce, correlation_id, 0, encoded_body);

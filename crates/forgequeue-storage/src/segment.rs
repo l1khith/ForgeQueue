@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 
-use forgequeue_core::{ForgeError, ForgeResult};
 use crate::index::SegmentIndex;
 use forgequeue_core::Record;
+use forgequeue_core::{ForgeError, ForgeResult};
 
 /// Represents an immutable or active append-only log segment and its corresponding sparse index.
 pub struct Segment {
@@ -154,11 +154,7 @@ impl Segment {
     }
 
     /// Reads up to `max_records` starting from `start_offset`.
-    pub fn read_from(
-        &self,
-        start_offset: u64,
-        max_records: usize,
-    ) -> ForgeResult<Vec<Record>> {
+    pub fn read_from(&self, start_offset: u64, max_records: usize) -> ForgeResult<Vec<Record>> {
         if max_records == 0 || start_offset >= self.next_offset {
             return Ok(Vec::new());
         }
@@ -204,11 +200,7 @@ impl Segment {
     }
 
     /// High-throughput zero-copy raw slice read directly from segment for BatchFetch.
-    pub fn read_raw_slice(
-        &self,
-        start_offset: u64,
-        max_bytes: usize,
-    ) -> ForgeResult<Bytes> {
+    pub fn read_raw_slice(&self, start_offset: u64, max_bytes: usize) -> ForgeResult<Bytes> {
         if max_bytes == 0 || start_offset >= self.next_offset {
             return Ok(Bytes::new());
         }
@@ -295,7 +287,11 @@ mod tests {
         let mut segment = Segment::open_or_create(dir.path(), 0, 1024 * 1024)?;
 
         let mut rec1 = Record::new(0, None, Bytes::from_static(b"message 1"));
-        let mut rec2 = Record::new(0, Some(Bytes::from_static(b"k2")), Bytes::from_static(b"message 2"));
+        let mut rec2 = Record::new(
+            0,
+            Some(Bytes::from_static(b"k2")),
+            Bytes::from_static(b"message 2"),
+        );
 
         let off1 = segment.append(&mut rec1)?;
         let off2 = segment.append(&mut rec2)?;

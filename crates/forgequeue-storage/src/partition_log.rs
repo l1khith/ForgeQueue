@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 
-use forgequeue_core::{AckLevel, ForgeError, ForgeResult};
+use crate::segment::Segment;
 use forgequeue_core::ProducerStateManager;
 use forgequeue_core::Record;
-use crate::segment::Segment;
+use forgequeue_core::{AckLevel, ForgeError, ForgeResult};
 
 pub const DEFAULT_MAX_SEGMENT_BYTES: u64 = 10 * 1024 * 1024; // 10MB per segment
 
@@ -55,7 +55,8 @@ impl PartitionLog {
             segments.push(initial_segment);
         } else {
             for base_offset in base_offsets {
-                let segment = Segment::open_or_create(partition_dir, base_offset, max_segment_bytes)?;
+                let segment =
+                    Segment::open_or_create(partition_dir, base_offset, max_segment_bytes)?;
                 segments.push(segment);
             }
         }
@@ -98,11 +99,10 @@ impl PartitionLog {
         ack_level: AckLevel,
     ) -> ForgeResult<u64> {
         // Validate producer sequence & detect duplicates
-        if let Some(existing_offset) = self.producer_state.check_sequence(
-            producer_id,
-            producer_epoch,
-            sequence_number,
-        )? {
+        if let Some(existing_offset) =
+            self.producer_state
+                .check_sequence(producer_id, producer_epoch, sequence_number)?
+        {
             // Duplicate message detected; return previous offset without re-writing
             return Ok(existing_offset);
         }
@@ -138,12 +138,8 @@ impl PartitionLog {
             }
         }
 
-        self.producer_state.update(
-            producer_id,
-            producer_epoch,
-            sequence_number,
-            offset,
-        );
+        self.producer_state
+            .update(producer_id, producer_epoch, sequence_number, offset);
 
         Ok(offset)
     }
@@ -199,10 +195,7 @@ impl PartitionLog {
     }
 
     /// Appends a batch of records with default AckLevel::Appended flush at the end.
-    pub fn append_batch(
-        &mut self,
-        items: Vec<(Option<Bytes>, Bytes)>,
-    ) -> ForgeResult<Vec<u64>> {
+    pub fn append_batch(&mut self, items: Vec<(Option<Bytes>, Bytes)>) -> ForgeResult<Vec<u64>> {
         self.append_batch_with_ack(items, AckLevel::Appended)
     }
 
@@ -320,17 +313,13 @@ impl PartitionLog {
     /// Earliest offset available in this partition.
     #[inline]
     pub fn earliest_offset(&self) -> u64 {
-        self.segments
-            .first()
-            .map_or(0, |s| s.base_offset())
+        self.segments.first().map_or(0, |s| s.base_offset())
     }
 
     /// Latest monotonic offset (next offset to be assigned) in this partition.
     #[inline]
     pub fn latest_offset(&self) -> u64 {
-        self.segments
-            .last()
-            .map_or(0, |s| s.next_offset())
+        self.segments.last().map_or(0, |s| s.next_offset())
     }
 
     /// Total number of segments currently maintained by this partition.
@@ -447,8 +436,8 @@ mod tests {
         assert_eq!(log.latest_offset(), 2);
 
         // Out of order seq 3 -> rejected
-        assert!(log
-            .append_idempotent(
+        assert!(
+            log.append_idempotent(
                 None,
                 Bytes::from_static(b"p3"),
                 1001,
@@ -456,7 +445,8 @@ mod tests {
                 3,
                 AckLevel::Appended
             )
-            .is_err());
+            .is_err()
+        );
 
         Ok(())
     }

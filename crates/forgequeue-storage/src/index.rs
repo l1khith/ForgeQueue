@@ -138,7 +138,10 @@ impl SegmentIndex {
             return None;
         }
 
-        match self.entries.binary_search_by_key(&target_offset, |e| e.offset) {
+        match self
+            .entries
+            .binary_search_by_key(&target_offset, |e| e.offset)
+        {
             Ok(idx) => Some(self.entries[idx]),
             Err(idx) => {
                 if idx == 0 {
@@ -193,19 +196,43 @@ mod tests {
 
         // Exact match
         let exact = index.lookup(20);
-        assert_eq!(exact, Some(IndexEntry { offset: 20, position: 920 }));
+        assert_eq!(
+            exact,
+            Some(IndexEntry {
+                offset: 20,
+                position: 920
+            })
+        );
 
         // Nearest preceding match
         let between = index.lookup(25);
-        assert_eq!(between, Some(IndexEntry { offset: 20, position: 920 }));
+        assert_eq!(
+            between,
+            Some(IndexEntry {
+                offset: 20,
+                position: 920
+            })
+        );
 
         // Before first
         let before = index.lookup(0);
-        assert_eq!(before, Some(IndexEntry { offset: 0, position: 0 }));
+        assert_eq!(
+            before,
+            Some(IndexEntry {
+                offset: 0,
+                position: 0
+            })
+        );
 
         // Beyond last
         let after = index.lookup(50);
-        assert_eq!(after, Some(IndexEntry { offset: 30, position: 1400 }));
+        assert_eq!(
+            after,
+            Some(IndexEntry {
+                offset: 30,
+                position: 1400
+            })
+        );
 
         Ok(())
     }
@@ -227,7 +254,13 @@ mod tests {
         // Truncate back to position 150
         index.truncate_to_position(150)?;
         assert_eq!(index.len(), 2);
-        assert_eq!(index.lookup(2), Some(IndexEntry { offset: 1, position: 100 }));
+        assert_eq!(
+            index.lookup(2),
+            Some(IndexEntry {
+                offset: 1,
+                position: 100
+            })
+        );
 
         Ok(())
     }

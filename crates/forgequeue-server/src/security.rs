@@ -1,8 +1,8 @@
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Instant;
 use parking_lot::RwLock;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 /// Structured distributed tracing context propagating across protocol requests (V6.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,8 +75,15 @@ impl SaslAuthenticator {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TlsTransportMode {
     Disabled,
-    Enabled { cert_path: String, key_path: String },
-    MutualTls { cert_path: String, key_path: String, ca_path: String },
+    Enabled {
+        cert_path: String,
+        key_path: String,
+    },
+    MutualTls {
+        cert_path: String,
+        key_path: String,
+        ca_path: String,
+    },
 }
 
 /// Production observability engine collecting runtime telemetry metrics (V6.1).
@@ -104,13 +111,17 @@ impl ObservabilityEngine {
     }
 
     pub fn record_produce(&self, message_count: u64, bytes: u64) {
-        self.total_messages_produced.fetch_add(message_count, Ordering::Relaxed);
-        self.total_bytes_produced.fetch_add(bytes, Ordering::Relaxed);
+        self.total_messages_produced
+            .fetch_add(message_count, Ordering::Relaxed);
+        self.total_bytes_produced
+            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     pub fn record_consume(&self, message_count: u64, bytes: u64) {
-        self.total_messages_consumed.fetch_add(message_count, Ordering::Relaxed);
-        self.total_bytes_consumed.fetch_add(bytes, Ordering::Relaxed);
+        self.total_messages_consumed
+            .fetch_add(message_count, Ordering::Relaxed);
+        self.total_bytes_consumed
+            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     pub fn connection_opened(&self) {

@@ -1,10 +1,10 @@
+use parking_lot::RwLock;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use parking_lot::RwLock;
-use serde::Serialize;
 
 use forgequeue_core::{ForgeError, ForgeResult};
 
@@ -49,8 +49,17 @@ impl ConsumerGroupCoordinator {
                 if parts.len() == 4 {
                     let group: Arc<str> = Arc::from(parts[0]);
                     let topic: Arc<str> = Arc::from(parts[1]);
-                    if let (Ok(partition), Ok(offset)) = (parts[2].parse::<u32>(), parts[3].parse::<u64>()) {
-                        initial_offsets.insert(OffsetKey { group, topic, partition }, offset);
+                    if let (Ok(partition), Ok(offset)) =
+                        (parts[2].parse::<u32>(), parts[3].parse::<u64>())
+                    {
+                        initial_offsets.insert(
+                            OffsetKey {
+                                group,
+                                topic,
+                                partition,
+                            },
+                            offset,
+                        );
                     }
                 }
             }

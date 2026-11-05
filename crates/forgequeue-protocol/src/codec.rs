@@ -1,11 +1,11 @@
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use crc32fast::Hasher;
 
-use forgequeue_core::{ForgeError, ForgeResult};
 use crate::frame::{
     ApiKey, Frame, FrameHeader, HEADER_SIZE, MAGIC_BYTES, MAX_FRAME_SIZE, PROTOCOL_VERSION_1,
     TRAILER_SIZE,
 };
+use forgequeue_core::{ForgeError, ForgeResult};
 
 /// Incremental streaming state machine for decoding binary frames from a TCP byte stream.
 #[derive(Debug, Default)]
@@ -122,12 +122,7 @@ impl FrameDecoder {
     }
 
     /// Encodes a complete frame with header and CRC32 trailer into an immutable `Bytes` object.
-    pub fn encode(
-        api_key: ApiKey,
-        correlation_id: u32,
-        flags: u16,
-        body: Bytes,
-    ) -> Bytes {
+    pub fn encode(api_key: ApiKey, correlation_id: u32, flags: u16, body: Bytes) -> Bytes {
         let message_length = body.len() as u32;
         let total_size = HEADER_SIZE + body.len() + TRAILER_SIZE;
         let mut buf = BytesMut::with_capacity(total_size);
@@ -201,9 +196,8 @@ mod tests {
     fn test_codec_rejects_corrupted_crc() {
         let mut decoder = FrameDecoder::new();
         let payload = Bytes::from_static(b"data");
-        let mut encoded = BytesMut::from(
-            FrameDecoder::encode(ApiKey::Produce, 303, 0, payload).as_ref(),
-        );
+        let mut encoded =
+            BytesMut::from(FrameDecoder::encode(ApiKey::Produce, 303, 0, payload).as_ref());
 
         // Corrupt one body byte
         let idx = HEADER_SIZE + 1;

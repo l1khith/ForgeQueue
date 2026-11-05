@@ -1,11 +1,11 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use bytes::Bytes;
 use parking_lot::RwLock;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
+use crate::segment::Segment;
 use forgequeue_core::ForgeResult;
 use forgequeue_core::Record;
-use crate::segment::Segment;
 
 /// Operating disk pressure levels enforcing proactive 4-tier storage protection (ADR-008, V5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,8 @@ impl LogCompactor {
         let compacted_log_path = partition_dir.join(format!("{}.log", compacted_file_stem));
 
         // Create temporary side-by-side segment
-        let mut temp_segment = Segment::open_or_create(partition_dir, base_offset, 100 * 1024 * 1024)?;
+        let mut temp_segment =
+            Segment::open_or_create(partition_dir, base_offset, 100 * 1024 * 1024)?;
         for mut rec in compacted_records {
             temp_segment.append(&mut rec)?;
         }
@@ -183,22 +184,34 @@ mod tests {
         );
 
         // Plenty of free space: Normal
-        assert_eq!(monitor.evaluate_free_space(500 * 1024 * 1024), DiskPressureState::Normal);
+        assert_eq!(
+            monitor.evaluate_free_space(500 * 1024 * 1024),
+            DiskPressureState::Normal
+        );
         assert!(monitor.check_write_allowed().is_ok());
 
         // 80MB free: Low Disk (writes still allowed)
-        assert_eq!(monitor.evaluate_free_space(80 * 1024 * 1024), DiskPressureState::LowDisk);
+        assert_eq!(
+            monitor.evaluate_free_space(80 * 1024 * 1024),
+            DiskPressureState::LowDisk
+        );
         assert!(monitor.check_write_allowed().is_ok());
 
         // 30MB free: Read Only (writes rejected with DiskFull error)
-        assert_eq!(monitor.evaluate_free_space(30 * 1024 * 1024), DiskPressureState::ReadOnly);
+        assert_eq!(
+            monitor.evaluate_free_space(30 * 1024 * 1024),
+            DiskPressureState::ReadOnly
+        );
         assert_eq!(
             monitor.check_write_allowed(),
             Err(forgequeue_core::ProtocolErrorCode::DiskFull)
         );
 
         // 5MB free: Write Rejected
-        assert_eq!(monitor.evaluate_free_space(5 * 1024 * 1024), DiskPressureState::WriteRejected);
+        assert_eq!(
+            monitor.evaluate_free_space(5 * 1024 * 1024),
+            DiskPressureState::WriteRejected
+        );
         assert_eq!(
             monitor.check_write_allowed(),
             Err(forgequeue_core::ProtocolErrorCode::DiskFull)
@@ -209,15 +222,27 @@ mod tests {
     fn test_log_compactor_deduplication_and_tombstone_gc() {
         let compactor = LogCompactor::new(1000); // 1000ms tombstone TTL
 
-        let mut rec1 = Record::new(0, Some(Bytes::from_static(b"k1")), Bytes::from_static(b"v1-old"));
+        let mut rec1 = Record::new(
+            0,
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"v1-old"),
+        );
         rec1.offset = 0;
         rec1.timestamp_ms = 100;
 
-        let mut rec2 = Record::new(0, Some(Bytes::from_static(b"k2")), Bytes::from_static(b"v2-initial"));
+        let mut rec2 = Record::new(
+            0,
+            Some(Bytes::from_static(b"k2")),
+            Bytes::from_static(b"v2-initial"),
+        );
         rec2.offset = 1;
         rec2.timestamp_ms = 150;
 
-        let mut rec3 = Record::new(0, Some(Bytes::from_static(b"k1")), Bytes::from_static(b"v1-updated"));
+        let mut rec3 = Record::new(
+            0,
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"v1-updated"),
+        );
         rec3.offset = 2;
         rec3.timestamp_ms = 200;
 

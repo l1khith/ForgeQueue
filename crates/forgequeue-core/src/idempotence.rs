@@ -92,13 +92,7 @@ impl ProducerStateManager {
     }
 
     /// Updates the session state after a record is successfully written to the log.
-    pub fn update(
-        &mut self,
-        producer_id: u64,
-        epoch: u32,
-        seq: u64,
-        offset: u64,
-    ) {
+    pub fn update(&mut self, producer_id: u64, epoch: u32, seq: u64, offset: u64) {
         if producer_id == 0 {
             return;
         }

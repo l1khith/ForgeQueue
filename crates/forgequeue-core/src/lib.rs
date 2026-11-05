@@ -131,11 +131,11 @@ impl From<u8> for AckLevel {
     }
 }
 
-pub mod record;
 pub mod idempotence;
+pub mod record;
 
-pub use record::Record;
 pub use idempotence::ProducerStateManager;
+pub use record::Record;
 
 #[cfg(test)]
 mod tests {
@@ -144,9 +144,15 @@ mod tests {
     #[test]
     fn test_protocol_error_code_conversions() {
         assert_eq!(ProtocolErrorCode::from(0u16), ProtocolErrorCode::Ok);
-        assert_eq!(ProtocolErrorCode::from(1u16), ProtocolErrorCode::InvalidMagic);
+        assert_eq!(
+            ProtocolErrorCode::from(1u16),
+            ProtocolErrorCode::InvalidMagic
+        );
         assert_eq!(ProtocolErrorCode::from(12u16), ProtocolErrorCode::DiskFull);
-        assert_eq!(ProtocolErrorCode::from(999u16), ProtocolErrorCode::InternalError);
+        assert_eq!(
+            ProtocolErrorCode::from(999u16),
+            ProtocolErrorCode::InternalError
+        );
         assert_eq!(u16::from(ProtocolErrorCode::OutOfOrderSequence), 10u16);
     }
 }

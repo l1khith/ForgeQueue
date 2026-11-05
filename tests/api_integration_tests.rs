@@ -1,5 +1,5 @@
 use axum::{
-    body::{to_bytes, Body},
+    body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
 use tempfile::tempdir;
@@ -17,22 +17,14 @@ async fn test_axum_api_full_lifecycle() -> Result<(), Box<dyn std::error::Error>
     // 0. Dashboard root
     let res = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/")
-                .body(Body::empty())?,
-        )
+        .oneshot(Request::builder().uri("/").body(Body::empty())?)
         .await?;
     assert_eq!(res.status(), StatusCode::OK);
 
     // 1. Health check
     let res = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/health")
-                .body(Body::empty())?,
-        )
+        .oneshot(Request::builder().uri("/health").body(Body::empty())?)
         .await?;
     assert_eq!(res.status(), StatusCode::OK);
 

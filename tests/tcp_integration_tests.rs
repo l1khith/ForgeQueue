@@ -1,15 +1,15 @@
+use bytes::Bytes;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use bytes::Bytes;
 use tempfile::tempdir;
 
 use forgequeue::broker::engine::BrokerEngine;
+use forgequeue::client::ForgeClient;
 use forgequeue::core::ProtocolErrorCode;
 use forgequeue::protocol::messages::{
     AckLevel, FetchRequest, OffsetCommitRequest, OffsetFetchRequest, ProduceRequest,
     ReplicaFetchRequest,
 };
-use forgequeue::client::ForgeClient;
 use forgequeue::server::TcpDataServer;
 
 #[tokio::test]
@@ -90,9 +90,15 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(fetch_res.error_code, ProtocolErrorCode::Ok);
     assert_eq!(fetch_res.records.len(), 2);
     assert_eq!(fetch_res.records[0].offset, 0);
-    assert_eq!(fetch_res.records[0].payload, Bytes::from_static(b"temperature=22.5C"));
+    assert_eq!(
+        fetch_res.records[0].payload,
+        Bytes::from_static(b"temperature=22.5C")
+    );
     assert_eq!(fetch_res.records[1].offset, 1);
-    assert_eq!(fetch_res.records[1].payload, Bytes::from_static(b"temperature=22.8C"));
+    assert_eq!(
+        fetch_res.records[1].payload,
+        Bytes::from_static(b"temperature=22.8C")
+    );
 
     // 5. Out of order sequence (seq 5 instead of 2) -> rejected
     let req_ooo = ProduceRequest {
@@ -120,7 +126,10 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
         payload: Bytes::from_static(b"stale epoch"),
     };
     let res_stale = client.produce(req_stale).await?;
-    assert_eq!(res_stale.error_code, ProtocolErrorCode::InvalidProducerEpoch);
+    assert_eq!(
+        res_stale.error_code,
+        ProtocolErrorCode::InvalidProducerEpoch
+    );
 
     // 7. TCP Consumer Group Offset Commit
     let commit_req = OffsetCommitRequest {
@@ -167,7 +176,10 @@ async fn test_tcp_data_plane_end_to_end() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(replica_res.topic, "telemetry");
     assert_eq!(replica_res.partition, 0);
     assert!(replica_res.records.len() >= 2);
-    assert_eq!(replica_res.records[0].payload, Bytes::from_static(b"temperature=22.5C"));
+    assert_eq!(
+        replica_res.records[0].payload,
+        Bytes::from_static(b"temperature=22.5C")
+    );
 
     // 11. High-Throughput BatchProduce over TCP
     let batch_produce_req = forgequeue::protocol::messages::BatchProduceRequest {

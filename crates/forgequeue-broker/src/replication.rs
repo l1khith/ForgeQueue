@@ -1,6 +1,6 @@
+use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use parking_lot::RwLock;
 
 use forgequeue_core::ForgeResult;
 use forgequeue_core::ProtocolErrorCode;
@@ -75,10 +75,7 @@ impl PartitionReplicationTracker {
     }
 
     /// Validates an incoming replica fetch request against the current leader epoch (fencing).
-    pub fn validate_replica_request(
-        &self,
-        request_epoch: u32,
-    ) -> Result<(), ProtocolErrorCode> {
+    pub fn validate_replica_request(&self, request_epoch: u32) -> Result<(), ProtocolErrorCode> {
         let current_epoch = *self.leader_epoch.read();
         if request_epoch < current_epoch {
             Err(ProtocolErrorCode::StaleLeaderEpoch)
@@ -206,10 +203,10 @@ mod tests {
     fn test_high_watermark_advancement_across_isr() {
         let tracker = PartitionReplicationTracker::new(
             0,
-            1, // Leader ID 1
-            1, // Epoch 1
+            1,       // Leader ID 1
+            1,       // Epoch 1
             &[2, 3], // Followers 2 and 3
-            2, // min_isr
+            2,       // min_isr
             Duration::from_millis(1500),
         );
 

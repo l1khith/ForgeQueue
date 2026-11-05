@@ -1,7 +1,7 @@
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use forgequeue_core::{ForgeError, ForgeResult};
 
@@ -64,7 +64,10 @@ impl ClusterFailureDetector {
             record.state = NodeLivenessState::Alive;
             Ok(())
         } else {
-            Err(ForgeError::Internal(format!("Unregistered node {}", node_id)))
+            Err(ForgeError::Internal(format!(
+                "Unregistered node {}",
+                node_id
+            )))
         }
     }
 
@@ -164,10 +167,24 @@ impl PartitionAssignmentCoordinator {
 /// Replicated cluster metadata command (V4.1 state machine payload).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MetadataCommand {
-    RegisterBroker { node_id: u32, address: String },
-    UnregisterBroker { node_id: u32 },
-    CreateTopic { name: String, partitions: u32, replication_factor: u32 },
-    AssignPartitionLeader { topic: String, partition: u32, new_leader: u32, epoch: u32 },
+    RegisterBroker {
+        node_id: u32,
+        address: String,
+    },
+    UnregisterBroker {
+        node_id: u32,
+    },
+    CreateTopic {
+        name: String,
+        partitions: u32,
+        replication_factor: u32,
+    },
+    AssignPartitionLeader {
+        topic: String,
+        partition: u32,
+        new_leader: u32,
+        epoch: u32,
+    },
 }
 
 /// State machine entry in the replicated metadata log.
@@ -207,7 +224,11 @@ impl RaftMetadataStateMachine {
     pub fn append_entry(&self, term: u64, command: MetadataCommand) -> u64 {
         let mut log = self.log.write();
         let index = (log.len() as u64) + 1;
-        log.push(MetadataLogEntry { term, index, command });
+        log.push(MetadataLogEntry {
+            term,
+            index,
+            command,
+        });
         index
     }
 
@@ -221,7 +242,10 @@ impl RaftMetadataStateMachine {
                 let applied = *self.applied_index.read();
                 let end = (new_commit_index as usize).min(log.len());
                 let start = (applied as usize).min(end);
-                log[start..end].iter().map(|e| e.command.clone()).collect::<Vec<_>>()
+                log[start..end]
+                    .iter()
+                    .map(|e| e.command.clone())
+                    .collect::<Vec<_>>()
             };
 
             for cmd in commands_to_apply {
@@ -236,13 +260,19 @@ impl RaftMetadataStateMachine {
     fn apply_command(&self, cmd: &MetadataCommand) {
         match cmd {
             MetadataCommand::RegisterBroker { node_id, address } => {
-                self.broker_registry.write().insert(*node_id, address.clone());
+                self.broker_registry
+                    .write()
+                    .insert(*node_id, address.clone());
             }
             MetadataCommand::UnregisterBroker { node_id } => {
                 self.broker_registry.write().remove(node_id);
             }
-            MetadataCommand::CreateTopic { name, partitions, .. } => {
-                self.cluster_topics.write().insert(name.clone(), *partitions);
+            MetadataCommand::CreateTopic {
+                name, partitions, ..
+            } => {
+                self.cluster_topics
+                    .write()
+                    .insert(name.clone(), *partitions);
             }
             MetadataCommand::AssignPartitionLeader { .. } => {}
         }
@@ -295,10 +325,8 @@ mod tests {
 
     #[test]
     fn test_failure_detector_three_state_transitions() {
-        let detector = ClusterFailureDetector::new(
-            Duration::from_millis(50),
-            Duration::from_millis(150),
-        );
+        let detector =
+            ClusterFailureDetector::new(Duration::from_millis(50), Duration::from_millis(150));
 
         detector.register_node(1, "127.0.0.1:9092");
         assert_eq!(detector.node_state(1), Some(NodeLivenessState::Alive));

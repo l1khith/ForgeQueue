@@ -8,6 +8,6 @@ pub use frame::{ApiKey, Frame, FrameHeader, HEADER_SIZE, MAGIC_BYTES, MAX_FRAME_
 pub use messages::{
     AckLevel, BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse,
     BatchRecord, FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
-    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
-    ReplicaFetchRequest, ReplicaFetchResponse,
+    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse, ReplicaFetchRequest,
+    ReplicaFetchResponse,
 };

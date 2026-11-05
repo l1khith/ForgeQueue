@@ -1,12 +1,12 @@
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use bytes::Bytes;
 use parking_lot::RwLock;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use forgequeue_core::{ForgeError, ForgeResult};
-use forgequeue_storage::partition_log::{PartitionLog, DEFAULT_MAX_SEGMENT_BYTES};
 use forgequeue_core::Record;
+use forgequeue_core::{ForgeError, ForgeResult};
+use forgequeue_storage::partition_log::{DEFAULT_MAX_SEGMENT_BYTES, PartitionLog};
 
 /// Metadata describing a partition.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -203,12 +203,7 @@ impl Topic {
     }
 
     /// Reads up to `limit` records starting at `offset` from `partition_id`.
-    pub fn read(
-        &self,
-        partition_id: u32,
-        offset: u64,
-        limit: usize,
-    ) -> ForgeResult<Vec<Record>> {
+    pub fn read(&self, partition_id: u32, offset: u64, limit: usize) -> ForgeResult<Vec<Record>> {
         if (partition_id as usize) >= self.partitions.len() {
             return Err(ForgeError::PartitionNotFound {
                 topic: self.name.to_string(),

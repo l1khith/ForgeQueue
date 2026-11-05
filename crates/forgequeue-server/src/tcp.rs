@@ -5,15 +5,15 @@ use tokio::net::{TcpListener, TcpStream};
 use tracing::{error, info};
 
 use forgequeue_broker::engine::BrokerEngine;
+use forgequeue_core::ProtocolErrorCode;
 use forgequeue_core::{ForgeError, ForgeResult};
 use forgequeue_protocol::codec::FrameDecoder;
-use forgequeue_core::ProtocolErrorCode;
 use forgequeue_protocol::frame::{ApiKey, Frame, FrameHeader};
 use forgequeue_protocol::messages::{
-    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse,
-    FetchRequest, FetchResponse, OffsetCommitRequest, OffsetCommitResponse,
-    OffsetFetchRequest, OffsetFetchResponse, ProduceRequest, ProduceResponse,
-    ReplicaFetchRequest, ReplicaFetchResponse,
+    BatchFetchRequest, BatchFetchResponse, BatchProduceRequest, BatchProduceResponse, FetchRequest,
+    FetchResponse, OffsetCommitRequest, OffsetCommitResponse, OffsetFetchRequest,
+    OffsetFetchResponse, ProduceRequest, ProduceResponse, ReplicaFetchRequest,
+    ReplicaFetchResponse,
 };
 
 /// TCP Data Plane Server handling high-throughput binary protocol requests.
@@ -188,11 +188,17 @@ impl TcpDataServer {
                     let topic_name = req.topic.clone();
                     let partition = req.partition;
                     match broker
-                        .read(&req.topic, req.partition, req.offset, req.max_records as usize)
+                        .read(
+                            &req.topic,
+                            req.partition,
+                            req.offset,
+                            req.max_records as usize,
+                        )
                         .await
                     {
                         Ok(records) => {
-                            let high_watermark = records.last().map_or(req.offset, |r| r.offset + 1);
+                            let high_watermark =
+                                records.last().map_or(req.offset, |r| r.offset + 1);
                             let resp = FetchResponse {
                                 error_code: ProtocolErrorCode::Ok,
                                 topic: topic_name,
@@ -271,7 +277,8 @@ impl TcpDataServer {
 
             ApiKey::OffsetCommit => match OffsetCommitRequest::decode(frame.body) {
                 Ok(req) => {
-                    let (group, topic, partition, offset) = (req.group, req.topic, req.partition, req.offset);
+                    let (group, topic, partition, offset) =
+                        (req.group, req.topic, req.partition, req.offset);
                     let result = broker.commit_offset(&group, &topic, partition, offset);
                     let (error_code, committed_offset) = match result {
                         Ok(_) => (ProtocolErrorCode::Ok, offset),
@@ -389,7 +396,8 @@ impl TcpDataServer {
                         .await
                     {
                         Ok(records) => {
-                            let high_watermark = records.last().map_or(req.fetch_offset, |r| r.offset + 1);
+                            let high_watermark =
+                                records.last().map_or(req.fetch_offset, |r| r.offset + 1);
                             let resp = ReplicaFetchResponse {
                                 error_code: ProtocolErrorCode::Ok,
                                 topic: topic_name,
@@ -575,7 +583,12 @@ impl TcpDataServer {
                     let topic_name = req.topic.clone();
                     let partition = req.partition;
                     match broker
-                        .read_raw_slice(&req.topic, req.partition, req.offset, req.max_bytes as usize)
+                        .read_raw_slice(
+                            &req.topic,
+                            req.partition,
+                            req.offset,
+                            req.max_bytes as usize,
+                        )
                         .await
                     {
                         Ok(raw_records) => {

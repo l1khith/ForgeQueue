@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use bytes::Bytes;
+use std::sync::Arc;
 
 use crate::api::dto::{
     BatchPublishRequest, CommitOffsetRequest, CreateTopicRequest, FetchMessagesQuery,
@@ -22,9 +22,7 @@ pub async fn health_check() -> impl IntoResponse {
     })
 }
 
-pub async fn get_metrics(
-    State(broker): State<Arc<BrokerEngine>>,
-) -> impl IntoResponse {
+pub async fn get_metrics(State(broker): State<Arc<BrokerEngine>>) -> impl IntoResponse {
     let topics = broker.list_topics();
     let offsets = broker.list_consumer_offsets();
 
@@ -42,9 +40,7 @@ pub async fn create_topic(
     Ok((StatusCode::CREATED, Json(topic.metadata())))
 }
 
-pub async fn list_topics(
-    State(broker): State<Arc<BrokerEngine>>,
-) -> impl IntoResponse {
+pub async fn list_topics(State(broker): State<Arc<BrokerEngine>>) -> impl IntoResponse {
     let topics = broker.list_topics();
     Json(topics)
 }
@@ -65,7 +61,9 @@ pub async fn publish_message(
     let key = req.key.map(Bytes::from);
     let payload = Bytes::from(req.payload);
 
-    let res = broker.publish(&topic_name, key, payload, req.partition).await?;
+    let res = broker
+        .publish(&topic_name, key, payload, req.partition)
+        .await?;
     Ok((StatusCode::CREATED, Json(res)))
 }
 
@@ -81,7 +79,9 @@ pub async fn publish_batch(
         items.push((k, p));
     }
 
-    let res = broker.publish_batch(&topic_name, req.partition, items).await?;
+    let res = broker
+        .publish_batch(&topic_name, req.partition, items)
+        .await?;
     Ok((StatusCode::CREATED, Json(res)))
 }
 
@@ -129,7 +129,10 @@ pub async fn get_group_offsets(
     Path(group_id): Path<String>,
 ) -> impl IntoResponse {
     let all = broker.list_consumer_offsets();
-    let filtered: Vec<_> = all.into_iter().filter(|o| o.group.as_ref() == group_id).collect();
+    let filtered: Vec<_> = all
+        .into_iter()
+        .filter(|o| o.group.as_ref() == group_id)
+        .collect();
     Json(filtered)
 }
 
@@ -147,13 +150,9 @@ pub async fn poll_messages(
         None => true,
     };
 
-    let result = broker.poll(
-        &group_id,
-        &req.topic,
-        req.partition,
-        limit,
-        auto_commit,
-    ).await?;
+    let result = broker
+        .poll(&group_id, &req.topic, req.partition, limit, auto_commit)
+        .await?;
 
     let mut dtos = Vec::with_capacity(result.records.len());
     for rec in result.records {

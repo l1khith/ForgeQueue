@@ -1,17 +1,17 @@
+use bytes::Bytes;
+use parking_lot::RwLock;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use bytes::Bytes;
-use parking_lot::RwLock;
-use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::group::{ConsumerGroupCoordinator, GroupOffsetInfo};
 use crate::topic::{Topic, TopicMetadata};
+use forgequeue_core::Record;
 use forgequeue_core::{ForgeError, ForgeResult};
 use forgequeue_storage::partition_log::DEFAULT_MAX_SEGMENT_BYTES;
-use forgequeue_core::Record;
 
 pub const DEFAULT_MAX_INFLIGHT: usize = 10_000;
 pub const DEFAULT_PARTITION_COUNT: u32 = 3;
@@ -125,11 +125,7 @@ impl BrokerEngine {
     }
 
     /// Creates a new topic or fails if it already exists.
-    pub fn create_topic(
-        &self,
-        name: &str,
-        partitions: Option<u32>,
-    ) -> ForgeResult<Arc<Topic>> {
+    pub fn create_topic(&self, name: &str, partitions: Option<u32>) -> ForgeResult<Arc<Topic>> {
         let name_arc: Arc<str> = Arc::from(name);
 
         {
@@ -311,10 +307,7 @@ impl BrokerEngine {
     ) -> ForgeResult<Vec<Record>> {
         let topic = self.get_topic(topic_name)?;
 
-        tokio::task::spawn_blocking(move || {
-            topic.read(partition, offset, limit)
-        })
-        .await?
+        tokio::task::spawn_blocking(move || topic.read(partition, offset, limit)).await?
     }
 
     /// Reads up to `max_bytes` of raw zero-copy bytes from a topic partition.
@@ -327,10 +320,8 @@ impl BrokerEngine {
     ) -> ForgeResult<Bytes> {
         let topic = self.get_topic(topic_name)?;
 
-        tokio::task::spawn_blocking(move || {
-            topic.read_raw_slice(partition, offset, max_bytes)
-        })
-        .await?
+        tokio::task::spawn_blocking(move || topic.read_raw_slice(partition, offset, max_bytes))
+            .await?
     }
 
     /// Commits consumer group offset.
@@ -376,7 +367,9 @@ impl BrokerEngine {
             }
         };
 
-        let records = self.read(topic_name, partition, start_offset, limit).await?;
+        let records = self
+            .read(topic_name, partition, start_offset, limit)
+            .await?;
 
         let next_offset = match records.last() {
             Some(last_rec) => last_rec.offset + 1,
@@ -410,29 +403,37 @@ mod tests {
         broker.create_topic("payments", Some(2))?;
 
         // Publish to partition 0
-        let p_res = broker.publish(
-            "payments",
-            Some(Bytes::from_static(b"k0")),
-            Bytes::from_static(b"payment-payload-1"),
-            Some(0),
-        ).await?;
+        let p_res = broker
+            .publish(
+                "payments",
+                Some(Bytes::from_static(b"k0")),
+                Bytes::from_static(b"payment-payload-1"),
+                Some(0),
+            )
+            .await?;
 
         assert_eq!(p_res.partition, 0);
         assert_eq!(p_res.offset, 0);
 
         // Poll without auto-commit
-        let poll1 = broker.poll("billing-group", "payments", 0, 10, false).await?;
+        let poll1 = broker
+            .poll("billing-group", "payments", 0, 10, false)
+            .await?;
         assert_eq!(poll1.records.len(), 1);
         assert_eq!(poll1.next_offset, 1);
         assert_eq!(broker.get_offset("billing-group", "payments", 0), None);
 
         // Poll with auto-commit
-        let poll2 = broker.poll("billing-group", "payments", 0, 10, true).await?;
+        let poll2 = broker
+            .poll("billing-group", "payments", 0, 10, true)
+            .await?;
         assert_eq!(poll2.records.len(), 1);
         assert_eq!(broker.get_offset("billing-group", "payments", 0), Some(1));
 
         // Poll again after commit: should yield no new messages
-        let poll3 = broker.poll("billing-group", "payments", 0, 10, false).await?;
+        let poll3 = broker
+            .poll("billing-group", "payments", 0, 10, false)
+            .await?;
         assert_eq!(poll3.records.len(), 0);
 
         Ok(())

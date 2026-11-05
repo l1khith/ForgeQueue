@@ -21,7 +21,8 @@ impl ProduceRequest {
     pub fn encode(&self) -> Bytes {
         let topic_bytes = self.topic.as_bytes();
         let key_len = self.key.as_ref().map_or(0, |k| k.len());
-        let total_size = 2 + topic_bytes.len() + 4 + 1 + 8 + 4 + 8 + 4 + key_len + 4 + self.payload.len();
+        let total_size =
+            2 + topic_bytes.len() + 4 + 1 + 8 + 4 + 8 + 4 + key_len + 4 + self.payload.len();
         let mut buf = BytesMut::with_capacity(total_size);
 
         buf.put_u16(topic_bytes.len() as u16);
@@ -127,12 +128,16 @@ impl ProduceResponse {
 
     pub fn decode(mut src: Bytes) -> ForgeResult<Self> {
         if src.remaining() < 2 + 2 {
-            return Err(ForgeError::Storage("Truncated produce response".to_string()));
+            return Err(ForgeError::Storage(
+                "Truncated produce response".to_string(),
+            ));
         }
         let error_code = ProtocolErrorCode::from_u16(src.get_u16());
         let topic_len = src.get_u16() as usize;
         if src.remaining() < topic_len + 4 + 8 + 8 {
-            return Err(ForgeError::Storage("Truncated produce response body".to_string()));
+            return Err(ForgeError::Storage(
+                "Truncated produce response body".to_string(),
+            ));
         }
         let topic_bytes = src.split_to(topic_len);
         let topic = String::from_utf8(topic_bytes.to_vec())
@@ -233,7 +238,9 @@ impl FetchResponse {
         let error_code = ProtocolErrorCode::from_u16(src.get_u16());
         let topic_len = src.get_u16() as usize;
         if src.remaining() < topic_len + 4 + 8 + 4 {
-            return Err(ForgeError::Storage("Truncated fetch response body".to_string()));
+            return Err(ForgeError::Storage(
+                "Truncated fetch response body".to_string(),
+            ));
         }
         let topic_bytes = src.split_to(topic_len);
         let topic = String::from_utf8(topic_bytes.to_vec())
@@ -279,7 +286,8 @@ impl OffsetCommitRequest {
     pub fn encode(&self) -> Bytes {
         let group_bytes = self.group.as_bytes();
         let topic_bytes = self.topic.as_bytes();
-        let mut buf = BytesMut::with_capacity(2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
+        let mut buf =
+            BytesMut::with_capacity(2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
         buf.put_u16(group_bytes.len() as u16);
         buf.put_slice(group_bytes);
         buf.put_u16(topic_bytes.len() as u16);
@@ -348,7 +356,8 @@ impl OffsetCommitResponse {
     pub fn encode(&self) -> Bytes {
         let group_bytes = self.group.as_bytes();
         let topic_bytes = self.topic.as_bytes();
-        let mut buf = BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
+        let mut buf =
+            BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 8);
         buf.put_u16(self.error_code as u16);
         buf.put_u16(group_bytes.len() as u16);
         buf.put_slice(group_bytes);
@@ -484,7 +493,8 @@ impl OffsetFetchResponse {
     pub fn encode(&self) -> Bytes {
         let group_bytes = self.group.as_bytes();
         let topic_bytes = self.topic.as_bytes();
-        let mut buf = BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 9);
+        let mut buf =
+            BytesMut::with_capacity(2 + 2 + group_bytes.len() + 2 + topic_bytes.len() + 4 + 9);
         buf.put_u16(self.error_code as u16);
         buf.put_u16(group_bytes.len() as u16);
         buf.put_slice(group_bytes);
@@ -972,7 +982,8 @@ pub struct BatchFetchResponse {
 impl BatchFetchResponse {
     pub fn encode(&self) -> Bytes {
         let topic_bytes = self.topic.as_bytes();
-        let mut buf = BytesMut::with_capacity(2 + 2 + topic_bytes.len() + 4 + 8 + 4 + self.raw_records.len());
+        let mut buf =
+            BytesMut::with_capacity(2 + 2 + topic_bytes.len() + 4 + 8 + 4 + self.raw_records.len());
         buf.put_u16(self.error_code as u16);
         buf.put_u16(topic_bytes.len() as u16);
         buf.put_slice(topic_bytes);
@@ -1102,7 +1113,11 @@ mod tests {
 
     #[test]
     fn test_fetch_response_roundtrip() {
-        let mut rec1 = Record::new(10, Some(Bytes::from_static(b"k1")), Bytes::from_static(b"v1"));
+        let mut rec1 = Record::new(
+            10,
+            Some(Bytes::from_static(b"k1")),
+            Bytes::from_static(b"v1"),
+        );
         rec1.offset = 10;
         let mut rec2 = Record::new(11, None, Bytes::from_static(b"v2"));
         rec2.offset = 11;
@@ -1137,7 +1152,8 @@ mod tests {
         };
 
         let encoded = req.encode();
-        let decoded = OffsetCommitRequest::decode(encoded).expect("commit req decode should succeed");
+        let decoded =
+            OffsetCommitRequest::decode(encoded).expect("commit req decode should succeed");
         assert_eq!(decoded.group, "analytics-group");
         assert_eq!(decoded.topic, "page_views");
         assert_eq!(decoded.partition, 3);
@@ -1152,7 +1168,8 @@ mod tests {
         };
 
         let encoded_resp = resp.encode();
-        let decoded_resp = OffsetCommitResponse::decode(encoded_resp).expect("commit resp decode should succeed");
+        let decoded_resp =
+            OffsetCommitResponse::decode(encoded_resp).expect("commit resp decode should succeed");
         assert_eq!(decoded_resp.error_code, ProtocolErrorCode::Ok);
         assert_eq!(decoded_resp.group, "analytics-group");
         assert_eq!(decoded_resp.topic, "page_views");
@@ -1183,7 +1200,8 @@ mod tests {
         };
 
         let encoded_resp = resp.encode();
-        let decoded_resp = OffsetFetchResponse::decode(encoded_resp).expect("fetch resp decode should succeed");
+        let decoded_resp =
+            OffsetFetchResponse::decode(encoded_resp).expect("fetch resp decode should succeed");
         assert_eq!(decoded_resp.error_code, ProtocolErrorCode::Ok);
         assert_eq!(decoded_resp.group, "analytics-group");
         assert_eq!(decoded_resp.topic, "page_views");
@@ -1245,8 +1263,12 @@ mod tests {
             raw_records: Bytes::from_static(b"raw-unparsed-stream-bytes"),
         };
         let encoded_resp = fetch_resp.encode();
-        let decoded_resp = BatchFetchResponse::decode(encoded_resp).expect("batch fetch resp decode");
-        assert_eq!(decoded_resp.raw_records, Bytes::from_static(b"raw-unparsed-stream-bytes"));
+        let decoded_resp =
+            BatchFetchResponse::decode(encoded_resp).expect("batch fetch resp decode");
+        assert_eq!(
+            decoded_resp.raw_records,
+            Bytes::from_static(b"raw-unparsed-stream-bytes")
+        );
         assert_eq!(decoded_resp.high_watermark, 200);
     }
 }

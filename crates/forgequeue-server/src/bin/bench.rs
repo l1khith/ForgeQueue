@@ -1,8 +1,8 @@
+use bytes::Bytes;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
-use bytes::Bytes;
 use tempfile::tempdir;
 
 use forgequeue_broker::engine::BrokerEngine;
@@ -33,7 +33,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let bench_dir: PathBuf = dir.path().join("bench_data");
 
-    println!("Initializing BrokerEngine at temporary path: {:?}", bench_dir);
+    println!(
+        "Initializing BrokerEngine at temporary path: {:?}",
+        bench_dir
+    );
     println!("Target message count: {}", count);
     println!("Payload size: 128 bytes per message");
     println!("------------------------------------------------------------------------\n");
@@ -81,9 +84,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let p95 = latencies[latencies.len() * 95 / 100];
             let p99 = latencies[latencies.len() * 99 / 100];
             let throughput = dur_total_records as f64 / elapsed.as_secs_f64();
-            let mb_sec = (dur_total_records * (128 + 29)) as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
+            let mb_sec =
+                (dur_total_records * (128 + 29)) as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
 
-            Ok::<(f64, f64, u64, u64, u64), Box<dyn std::error::Error>>((throughput, mb_sec, p50, p95, p99))
+            Ok::<(f64, f64, u64, u64, u64), Box<dyn std::error::Error>>((
+                throughput, mb_sec, p50, p95, p99,
+            ))
         }
     };
 
@@ -94,12 +100,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (flush_tps, flush_mb, flush_p50, flush_p95, flush_p99) =
         run_durability_bench("durability-flushed", AckLevel::Flushed).await?;
 
-    println!("   Mode A (AckLevel::None - Mem only):    {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs",
-        none_tps, none_mb, none_p50, none_p95, none_p99);
-    println!("   Mode B (AckLevel::Appended - PageCache): {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs",
-        app_tps, app_mb, app_p50, app_p95, app_p99);
-    println!("   Mode C (AckLevel::Flushed - Sync Disk):  {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs\n",
-        flush_tps, flush_mb, flush_p50, flush_p95, flush_p99);
+    println!(
+        "   Mode A (AckLevel::None - Mem only):    {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs",
+        none_tps, none_mb, none_p50, none_p95, none_p99
+    );
+    println!(
+        "   Mode B (AckLevel::Appended - PageCache): {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs",
+        app_tps, app_mb, app_p50, app_p95, app_p99
+    );
+    println!(
+        "   Mode C (AckLevel::Flushed - Sync Disk):  {:.1} msgs/s ({:.2} MB/s) | p50: {} µs, p95: {} µs, p99: {} µs\n",
+        flush_tps, flush_mb, flush_p50, flush_p95, flush_p99
+    );
 
     // =========================================================================
     // Component Benchmark: In-Process High-Throughput Batched Writes
@@ -138,8 +150,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bp99 = batch_latencies_micros[batch_latencies_micros.len() * 99 / 100];
 
     println!("   Messages:     {}", total_batch_msgs);
-    println!("   Throughput:   {:.1} msgs/sec ({:.2} MB/sec)", batch_throughput, batch_mb_sec);
-    println!("   Batch p50:    {} µs ({:.2} µs/msg)", bp50, bp50 as f64 / batch_size as f64);
+    println!(
+        "   Throughput:   {:.1} msgs/sec ({:.2} MB/sec)",
+        batch_throughput, batch_mb_sec
+    );
+    println!(
+        "   Batch p50:    {} µs ({:.2} µs/msg)",
+        bp50,
+        bp50 as f64 / batch_size as f64
+    );
     println!("   Batch p95:    {} µs", bp95);
     println!("   Batch p99:    {} µs\n", bp99);
 
@@ -154,7 +173,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let start_read = Instant::now();
     while total_read_records < (total_batch_msgs / 4) {
         let fetch_start = Instant::now();
-        let records = broker.read("bench-batch-topic", 0, current_offset, 1000).await?;
+        let records = broker
+            .read("bench-batch-topic", 0, current_offset, 1000)
+            .await?;
         fetch_latencies_micros.push(fetch_start.elapsed().as_micros() as u64);
 
         if records.is_empty() {
@@ -177,8 +198,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fmax = fetch_latencies_micros[fetch_latencies_micros.len() - 1];
 
     println!("   Messages read: {}", total_read_records);
-    println!("   Read Rate:     {:.1} msgs/sec ({:.2} MB/sec)", read_throughput, read_mb_sec);
-    println!("   Fetch p50:     {} µs ({:.3} µs/record)", fp50, fp50 as f64 / 1000.0);
+    println!(
+        "   Read Rate:     {:.1} msgs/sec ({:.2} MB/sec)",
+        read_throughput, read_mb_sec
+    );
+    println!(
+        "   Fetch p50:     {} µs ({:.3} µs/record)",
+        fp50,
+        fp50 as f64 / 1000.0
+    );
     println!("   Fetch p95:     {} µs", fp95);
     println!("   Fetch p99:     {} µs", fp99);
     println!("   Fetch max:     {} µs\n", fmax);
@@ -231,14 +259,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tcp_single_elapsed = start_tcp_single.elapsed();
     let tcp_single_tps = tcp_single_count as f64 / tcp_single_elapsed.as_secs_f64();
-    let tcp_single_mb = (tcp_single_count * (128 + 29)) as f64 / (1024.0 * 1024.0) / tcp_single_elapsed.as_secs_f64();
+    let tcp_single_mb = (tcp_single_count * (128 + 29)) as f64
+        / (1024.0 * 1024.0)
+        / tcp_single_elapsed.as_secs_f64();
 
     tcp_single_latencies.sort_unstable();
     let tcp_s_p50 = tcp_single_latencies[tcp_single_latencies.len() * 50 / 100];
     let tcp_s_p95 = tcp_single_latencies[tcp_single_latencies.len() * 95 / 100];
     let tcp_s_p99 = tcp_single_latencies[tcp_single_latencies.len() * 99 / 100];
 
-    println!("      Rate:       {:.1} msgs/sec ({:.2} MB/sec)", tcp_single_tps, tcp_single_mb);
+    println!(
+        "      Rate:       {:.1} msgs/sec ({:.2} MB/sec)",
+        tcp_single_tps, tcp_single_mb
+    );
     println!("      RTT p50:    {} µs", tcp_s_p50);
     println!("      RTT p95:    {} µs", tcp_s_p95);
     println!("      RTT p99:    {} µs", tcp_s_p99);
@@ -255,7 +288,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut records = Vec::with_capacity(tcp_batch_size);
         for j in 0..tcp_batch_size {
             records.push(BatchRecord {
-                key: Some(Bytes::from(format!("bk-{}", (b * tcp_batch_size + j) % 500))),
+                key: Some(Bytes::from(format!(
+                    "bk-{}",
+                    (b * tcp_batch_size + j) % 500
+                ))),
                 payload: payload_bytes.clone(),
                 timestamp_delta_ms: 0,
             });
@@ -281,15 +317,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tcp_batch_elapsed = start_tcp_batch.elapsed();
     let tcp_batch_tps = tcp_total_records as f64 / tcp_batch_elapsed.as_secs_f64();
-    let tcp_batch_mb = (tcp_total_records * (128 + 29)) as f64 / (1024.0 * 1024.0) / tcp_batch_elapsed.as_secs_f64();
+    let tcp_batch_mb = (tcp_total_records * (128 + 29)) as f64
+        / (1024.0 * 1024.0)
+        / tcp_batch_elapsed.as_secs_f64();
 
     tcp_batch_latencies.sort_unstable();
     let tcp_b_p50 = tcp_batch_latencies[tcp_batch_latencies.len() * 50 / 100];
     let tcp_b_p95 = tcp_batch_latencies[tcp_batch_latencies.len() * 95 / 100];
     let tcp_b_p99 = tcp_batch_latencies[tcp_batch_latencies.len() * 99 / 100];
 
-    println!("      Rate:       {:.1} msgs/sec ({:.2} MB/sec)", tcp_batch_tps, tcp_batch_mb);
-    println!("      Batch p50:  {} µs ({:.2} µs/record)", tcp_b_p50, tcp_b_p50 as f64 / tcp_batch_size as f64);
+    println!(
+        "      Rate:       {:.1} msgs/sec ({:.2} MB/sec)",
+        tcp_batch_tps, tcp_batch_mb
+    );
+    println!(
+        "      Batch p50:  {} µs ({:.2} µs/record)",
+        tcp_b_p50,
+        tcp_b_p50 as f64 / tcp_batch_size as f64
+    );
     println!("      Batch p95:  {} µs", tcp_b_p95);
     println!("      Batch p99:  {} µs", tcp_b_p99);
 
@@ -318,15 +363,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         current_fetch_offset += 250;
     }
     let tcp_fetch_elapsed = start_tcp_fetch.elapsed();
-    let tcp_fetch_mb_sec = (tcp_fetch_bytes as f64) / (1024.0 * 1024.0) / tcp_fetch_elapsed.as_secs_f64();
+    let tcp_fetch_mb_sec =
+        (tcp_fetch_bytes as f64) / (1024.0 * 1024.0) / tcp_fetch_elapsed.as_secs_f64();
 
     tcp_fetch_latencies.sort_unstable();
     let tcp_f_p50 = tcp_fetch_latencies[tcp_fetch_latencies.len() * 50 / 100];
     let tcp_f_p95 = tcp_fetch_latencies[tcp_fetch_latencies.len() * 95 / 100];
     let tcp_f_p99 = tcp_fetch_latencies[tcp_fetch_latencies.len() * 99 / 100];
 
-    println!("      Fetched:    {} bytes in {:.3}s", tcp_fetch_bytes, tcp_fetch_elapsed.as_secs_f64());
-    println!("      Rate:       {:.2} MB/sec ({:.2} GB/sec)", tcp_fetch_mb_sec, tcp_fetch_mb_sec / 1024.0);
+    println!(
+        "      Fetched:    {} bytes in {:.3}s",
+        tcp_fetch_bytes,
+        tcp_fetch_elapsed.as_secs_f64()
+    );
+    println!(
+        "      Rate:       {:.2} MB/sec ({:.2} GB/sec)",
+        tcp_fetch_mb_sec,
+        tcp_fetch_mb_sec / 1024.0
+    );
     println!("      Fetch p50:  {} µs", tcp_f_p50);
     println!("      Fetch p95:  {} µs", tcp_f_p95);
     println!("      Fetch p99:  {} µs\n", tcp_f_p99);
@@ -353,14 +407,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | V7.4 TCP Raw Fetch Stream| {:>10.2} MB/sec   | {:>10} | {:>9} | {:>9} |
 +=======================================================================================+
 "#,
-        none_tps, none_p50, none_p95, none_p99,
-        app_tps, app_p50, app_p95, app_p99,
-        flush_tps, flush_p50, flush_p95, flush_p99,
-        batch_throughput, bp50, bp95, bp99,
-        read_throughput, fp50, fp95, fp99,
-        tcp_single_tps, tcp_s_p50, tcp_s_p95, tcp_s_p99,
-        tcp_batch_tps, tcp_b_p50, tcp_b_p95, tcp_b_p99,
-        tcp_fetch_mb_sec, tcp_f_p50, tcp_f_p95, tcp_f_p99,
+        none_tps,
+        none_p50,
+        none_p95,
+        none_p99,
+        app_tps,
+        app_p50,
+        app_p95,
+        app_p99,
+        flush_tps,
+        flush_p50,
+        flush_p95,
+        flush_p99,
+        batch_throughput,
+        bp50,
+        bp95,
+        bp99,
+        read_throughput,
+        fp50,
+        fp95,
+        fp99,
+        tcp_single_tps,
+        tcp_s_p50,
+        tcp_s_p95,
+        tcp_s_p99,
+        tcp_batch_tps,
+        tcp_b_p50,
+        tcp_b_p95,
+        tcp_b_p99,
+        tcp_fetch_mb_sec,
+        tcp_f_p50,
+        tcp_f_p95,
+        tcp_f_p99,
     );
 
     Ok(())
